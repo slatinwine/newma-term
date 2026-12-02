@@ -1,28 +1,37 @@
-// newma-term：Tauri + ConPTY + xterm.js
+// newma-term：Tauri + ConPTY + xterm.js（v2：多标签/分屏/半透明）
 //
-// 职责划分：Rust 管 PTY 生命周期与字节流（输出事件 base64、输入命令、
-// resize 命令），前端 xterm.js 管渲染/解码（TextDecoder 流式，跨 chunk
-// 的 UTF-8 半字符不炸——中文正确性的关键）。
+// 职责划分：Rust 管 PTY 池与窗口效果（输出事件带 pty id 由前端路由，
+// 输入/resize/kill 按 id 寻址），前端 xterm.js 管每个 pane 的渲染/解码。
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::collections::HashMap;
 use std::io::{Read, Write};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 
 use base64::Engine;
 use portable_pty::{CommandBuilder, NativePtySystem, PtySize, PtySystem};
-use tauri::{Emitter, Manager, RunEvent, State};
 use tauri::ipc::InvokeError;
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
-/// 全局 PTY 句柄（单终端 v1：一个窗口一个 PTY）。
-/// manage 要求 Sync，句柄本身只有 Send，所以全部包 Mutex。
-struct Pty {
-    master: Mutex<Box<dyn portable_pty::MasterPty + Send>>,
-    writer: Mutex<Box<dyn Write + Send>>,
-    child: Mutex<Box<dyn portable_pty::Child + Send>>,
+/// 单个 PTY 会话。manage 要求 Sync，句柄只有 Send，全部包 Mutex 的话
+/// 粒度太粗，改成外层 HashMap 整体一把锁（多终端场景锁竞争可忽略）。
+struct PtyInstance {
+    master: Box<dyn portable_pty::MasterPty + Send>,
+    writer: Box<dyn Write + Send>,
+    child: Box<dyn portable_pty::Child + Send>,
 }
 
+struct Ptys(Mutex<HashMap<u32, PtyInstance>>);
+
+static NEXT_ID: AtomicU32 = AtomicU32::new(1);
+
 fn from_io(e: std::io::Error) -> InvokeError {
+    InvokeError::from(e.to_string())
+}
+
+fn err(e: impl std::fmt::Display) -> InvokeError {
     InvokeError::from(e.to_string())
 }
 
@@ -54,24 +63,151 @@ fn default_shell() -> &'static str {
 }
 
 #[tauri::command]
-fn pty_write(data: String, pty: State<'_, Pty>) -> Result<(), InvokeError> {
-    let mut w = pty.writer.lock().map_err(|e| InvokeError::from(e.to_string()))?;
-    w.write_all(data.as_bytes()).map_err(from_io)?;
-    w.flush().map_err(from_io)
-}
-
-#[tauri::command]
-fn pty_resize(cols: u16, rows: u16, pty: State<'_, Pty>) -> Result<(), InvokeError> {
-    pty.master
-        .lock()
-        .map_err(|e| InvokeError::from(e.to_string()))?
-        .resize(PtySize {
-            rows,
-            cols,
+fn pty_create(
+    cwd: Option<String>,
+    app: AppHandle,
+    ptys: State<'_, Ptys>,
+) -> Result<u32, InvokeError> {
+    let pty_system: Box<dyn PtySystem> = Box::new(NativePtySystem::default());
+    // 初始尺寸先给常规值，前端 fit 后立刻 resize 校正
+    let pair = pty_system
+        .openpty(PtySize {
+            rows: 24,
+            cols: 80,
             pixel_width: 0,
             pixel_height: 0,
         })
-        .map_err(|e| InvokeError::from(e.to_string()))
+        .map_err(err)?;
+
+    let mut cmd = CommandBuilder::new(default_shell());
+    cmd.cwd(cwd.unwrap_or_else(
+        || std::env::var("USERPROFILE").unwrap_or_else(|_| ".".into()),
+    ));
+    let child = pair.slave.spawn_command(cmd).map_err(err)?;
+    drop(pair.slave); // 关掉 slave 句柄，EOF 语义才正确
+
+    let mut reader = pair.master.try_clone_reader().map_err(err)?;
+    let writer = pair.master.take_writer().map_err(err)?;
+
+    let id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
+
+    // 读线程：原始字节 → base64 → 事件（前端按 id 路由 + 流式解码）
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 8192];
+        let b64 = &base64::engine::general_purpose::STANDARD;
+        loop {
+            match reader.read(&mut buf) {
+                Ok(0) | Err(_) => break, // EOF/错误：shell 退出
+                Ok(n) => {
+                    let payload = b64.encode(&buf[..n]);
+                    // 单发射失败不终止（窗口可能正在关闭）
+                    let _ = handle.emit(
+                        "pty-output",
+                        serde_json::json!({ "id": id, "data": payload }),
+                    );
+                }
+            }
+        }
+        let _ = handle.emit("pty-exit", serde_json::json!({ "id": id }));
+    });
+
+    ptys.0
+        .lock()
+        .map_err(err)?
+        .insert(id, PtyInstance { master: pair.master, writer, child });
+    log(&format!("pty_create: id={id}"));
+    Ok(id)
+}
+
+#[tauri::command]
+fn pty_write(id: u32, data: String, ptys: State<'_, Ptys>) -> Result<(), InvokeError> {
+    let mut map = ptys.0.lock().map_err(err)?;
+    match map.get_mut(&id) {
+        // 已退出的 pane 静默丢弃（事件竞态窗口内可能还有输入）
+        None => Ok(()),
+        Some(p) => {
+            p.writer.write_all(data.as_bytes()).map_err(from_io)?;
+            p.writer.flush().map_err(from_io)
+        }
+    }
+}
+
+#[tauri::command]
+fn pty_resize(id: u32, cols: u16, rows: u16, ptys: State<'_, Ptys>) -> Result<(), InvokeError> {
+    let map = ptys.0.lock().map_err(err)?;
+    match map.get(&id) {
+        None => Ok(()),
+        Some(p) => p
+            .master
+            .resize(PtySize {
+                rows,
+                cols,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .map_err(err),
+    }
+}
+
+#[tauri::command]
+fn pty_kill(id: u32, ptys: State<'_, Ptys>) -> Result<(), InvokeError> {
+    if let Some(mut p) = ptys.0.lock().map_err(err)?.remove(&id) {
+        let _ = p.child.kill();
+        drop(p); // 顺带关闭 master/writer → 读线程收 EOF → pty-exit 事件
+    }
+    log(&format!("pty_kill: id={id}"));
+    Ok(())
+}
+
+// ---- 窗口控制（自绘标题栏用；自定义命令不走 capability 体系，最省事）----
+
+fn main_window(app: &AppHandle) -> Option<tauri::webview::WebviewWindow> {
+    app.get_webview_window("main")
+}
+
+#[tauri::command]
+fn win_min(app: AppHandle) {
+    if let Some(w) = main_window(&app) {
+        let _ = w.minimize();
+    }
+}
+
+#[tauri::command]
+fn win_max_toggle(app: AppHandle) {
+    if let Some(w) = main_window(&app) {
+        if w.is_maximized().unwrap_or(false) {
+            let _ = w.unmaximize();
+        } else {
+            let _ = w.maximize();
+        }
+    }
+}
+
+#[tauri::command]
+fn win_close(app: AppHandle) {
+    if let Some(w) = main_window(&app) {
+        let _ = w.close();
+    }
+}
+
+/// 半透明的"糊"：Acrylic（Win11 亚克力模糊）。关 = 清除效果恢复纯透明。
+/// "透"的浓度由前端背景 rgba 控制，两者独立。
+#[tauri::command]
+fn win_set_blur(app: AppHandle, enabled: bool) -> Result<(), InvokeError> {
+    let Some(w) = main_window(&app) else {
+        return Ok(());
+    };
+    if !enabled {
+        // 空效果列表即清除
+        let none = tauri::window::EffectsBuilder::new().effects(Vec::new()).build();
+        return w.set_effects(none).map_err(err);
+    }
+    let effects = tauri::window::EffectsBuilder::new()
+        .effect(tauri::window::Effect::Acrylic)
+        .state(tauri::window::EffectState::Active)
+        .build();
+    w.set_effects(effects).map_err(err)
 }
 
 fn main() {
@@ -84,63 +220,17 @@ fn main() {
     }
 
     tauri::Builder::default()
-        .setup(|app| {
-            log("setup: 进入（窗口已创建）");
-            let pty_system: Box<dyn PtySystem> = Box::new(NativePtySystem::default());
-
-            // 初始尺寸先给个常规值，前端 fit 后立刻 resize 校正
-            let pair = pty_system
-                .openpty(PtySize {
-                    rows: 24,
-                    cols: 80,
-                    pixel_width: 0,
-                    pixel_height: 0,
-                })
-                .map_err(|e| -> Box<dyn std::error::Error> { format!("openpty 失败: {e}").into() })?;
-
-            let mut cmd = CommandBuilder::new(default_shell());
-            cmd.cwd(std::env::var("USERPROFILE").unwrap_or_else(|_| ".".into()));
-            let child = pair
-                .slave
-                .spawn_command(cmd)
-                .map_err(|e| -> Box<dyn std::error::Error> { format!("spawn shell 失败: {e}").into() })?;
-            drop(pair.slave); // 关掉 slave 句柄，EOF 语义才正确
-
-            let mut reader = pair
-                .master
-                .try_clone_reader()
-                .map_err(|e| -> Box<dyn std::error::Error> { format!("clone reader 失败: {e}").into() })?;
-            let mut writer = pair
-                .master
-                .take_writer()
-                .map_err(|e| -> Box<dyn std::error::Error> { format!("take_writer 失败: {e}").into() })?;
-
-            // 读线程：原始字节 → base64 → 事件（前端流式解码）
-            let handle = app.handle().clone();
-            std::thread::spawn(move || {
-                let mut buf = [0u8; 8192];
-                let b64 = &base64::engine::general_purpose::STANDARD;
-                loop {
-                    match reader.read(&mut buf) {
-                        Ok(0) | Err(_) => break, // EOF/错误：shell 退出
-                        Ok(n) => {
-                            let payload = b64.encode(&buf[..n]);
-                            // 单发射失败不终止（窗口可能正在关闭）
-                            let _ = handle.emit("pty-output", payload);
-                        }
-                    }
-                }
-                let _ = handle.emit("pty-exit", ());
-            });
-
-            app.manage(Pty {
-                master: Mutex::new(pair.master),
-                writer: Mutex::new(writer),
-                child: Mutex::new(child),
-            });
-            Ok(())
-        })
-        .invoke_handler(tauri::generate_handler![pty_write, pty_resize])
+        .manage(Ptys(Mutex::new(HashMap::new())))
+        .invoke_handler(tauri::generate_handler![
+            pty_create,
+            pty_write,
+            pty_resize,
+            pty_kill,
+            win_min,
+            win_max_toggle,
+            win_close,
+            win_set_blur
+        ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|e| {
             log(&format!("build 失败: {e}"));
@@ -148,11 +238,15 @@ fn main() {
         })
         .run(|app, event| {
             if let RunEvent::Exit = event {
-                if let Some(pty) = app.try_state::<Pty>() {
-                    if let Ok(mut child) = pty.child.lock() {
-                        let _ = child.kill();
+                // 全部杀掉，不留孤儿 shell
+                if let Some(ptys) = app.try_state::<Ptys>() {
+                    if let Ok(mut map) = ptys.0.lock() {
+                        for (_, mut p) in map.drain() {
+                            let _ = p.child.kill();
+                        }
                     }
                 }
+                log("exit: 全部 PTY 已清理");
             }
         });
 }

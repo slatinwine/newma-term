@@ -2,3 +2,7 @@ node_modules/
 src-tauri/target/
 src-tauri/gen/
 ui/vendor/
+
+shot-*.png
+*.log
+webview-data/

@@ -6,18 +6,192 @@
   <title>newma-term</title>
   <link rel="stylesheet" href="vendor/xterm.css">
   <style>
+    :root {
+      --bg: 26, 27, 32;            /* rgb 三元组，alpha 独立控制 */
+      --alpha: 1;
+      --fg: #c9ccd6;
+      --muted: #5c6070;
+      --border: #262833;
+      --tab-active: #2c2e3a;
+      --tab-hover: #23252f;
+      --titlebar-h: 36px;
+    }
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    html, body { height: 100%; background: #1a1b20; overflow: hidden; }
-    #term { height: 100%; padding: 6px 4px 0 8px; }
+    html, body {
+      height: 100%;
+      /* rgba(var(--x), var(--y)) 组合在本机 WebView2 不生效（全透），颜色整串由 JS 拼好注入 */
+      background: var(--bg-color, #1a1b20);
+      color: var(--fg);
+      overflow: hidden;
+      font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ---------- 自绘标题栏 = 标签栏（Ghostty 式融合） ---------- */
+    #titlebar {
+      height: var(--titlebar-h);
+      flex: none;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 0 0 0 6px;
+      border-bottom: 1px solid var(--border);
+      background: var(--tb-color, rgba(22, 23, 28, 0.96));
+      user-select: none;
+    }
+    #tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      overflow: hidden;
+      min-width: 0;
+    }
+    .tab {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 28px;
+      padding: 0 6px 0 12px;
+      border-radius: 7px;
+      font-size: 12px;
+      color: var(--muted);
+      cursor: default;
+      white-space: nowrap;
+      max-width: 200px;
+    }
+    .tab:hover { background: var(--tab-hover); }
+    .tab.active { background: var(--tab-active); color: var(--fg); }
+    .tab .t-title { overflow: hidden; text-overflow: ellipsis; }
+    .tab .t-close {
+      width: 18px; height: 18px;
+      display: flex; align-items: center; justify-content: center;
+      border-radius: 4px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .tab .t-close:hover { background: #3a2028; color: #e8798a; }
+
+    .tbtn {
+      width: 26px; height: 26px;
+      flex: none;
+      display: flex; align-items: center; justify-content: center;
+      border-radius: 6px;
+      color: var(--muted);
+      font-size: 14px;
+      cursor: default;
+    }
+    .tbtn:hover { background: var(--tab-hover); color: var(--fg); }
+    #tb-spacer { flex: 1; }
+
+    /* 窗口控制按钮（右上一组，贴合标题栏） */
+    #winbtns { display: flex; height: 100%; }
+    #winbtns .wbtn {
+      width: 44px; height: 100%;
+      display: flex; align-items: center; justify-content: center;
+      color: var(--muted);
+      font-size: 11px;
+      cursor: default;
+    }
+    #winbtns .wbtn:hover { background: var(--tab-hover); color: var(--fg); }
+    #winbtns #w-close:hover { background: #c42b1c; color: #fff; }
+
+    /* ---------- 主区：分屏树 ---------- */
+    #main { flex: 1; min-height: 0; display: flex; }
+    .split { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; }
+    .split.row { flex-direction: row; }
+    .split.col { flex-direction: column; }
+    .split.row > :not(:first-child) { border-left: 1px solid var(--border); }
+    .split.col > :not(:first-child) { border-top: 1px solid var(--border); }
+    .pane {
+      flex: 1 1 0;
+      min-width: 0;
+      min-height: 0;
+      padding: 4px 4px 0 8px;
+      position: relative;
+    }
+    .pane .xterm { height: 100%; }
+
+    /* ---------- 设置面板 ---------- */
+    #settings {
+      position: fixed;
+      top: calc(var(--titlebar-h) + 4px);
+      right: 8px;
+      width: 300px;
+      background: rgba(30, 32, 40, 0.97);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      z-index: 100;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+      font-size: 13px;
+    }
+    #settings .row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: 10px 0 4px;
+    }
+    #settings label { display: flex; align-items: center; gap: 6px; }
+    #settings input[type="range"] { width: 100%; accent-color: #6f7bb8; }
+    #settings .hint {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.8;
+    }
+    #settings kbd {
+      background: #2a2c38;
+      border-radius: 3px;
+      padding: 0 4px;
+      font-family: Consolas, monospace;
+      font-size: 10px;
+    }
+
     #status {
-      position: fixed; right: 10px; bottom: 6px;
-      font: 12px/1.4 Consolas, monospace; color: #5c6070; user-select: none;
+      position: fixed;
+      right: 10px;
+      bottom: 6px;
+      font: 12px/1.4 Consolas, monospace;
+      color: var(--muted);
+      user-select: none;
+      z-index: 50;
+      pointer-events: none;
     }
     #status.bad { color: #d07060; }
   </style>
 </head>
 <body>
-  <div id="term"></div>
+  <div id="titlebar" data-tauri-drag-region>
+    <div id="tabs"></div>
+    <button class="tbtn" id="newtab" title="新标签 (Ctrl+Shift+T)">＋</button>
+    <div id="tb-spacer" data-tauri-drag-region></div>
+    <button class="tbtn" id="gear" title="设置 (Ctrl+,)">⚙</button>
+    <div id="winbtns">
+      <button class="wbtn" id="w-min" title="最小化">—</button>
+      <button class="wbtn" id="w-max" title="最大化">▢</button>
+      <button class="wbtn" id="w-close" title="关闭">✕</button>
+    </div>
+  </div>
+
+  <div id="main"></div>
+
+  <div id="settings" hidden>
+    <div class="row"><label>背景不透明度</label><span id="alpha-val">100%</span></div>
+    <input type="range" id="alpha" min="40" max="100" step="5" value="100">
+    <div class="row"><label><input type="checkbox" id="acrylic"> 亚克力模糊（需 Win11）</label></div>
+    <div class="row"><label>字号</label><span id="font-val">13</span></div>
+    <input type="range" id="fontsize" min="11" max="20" step="1" value="13">
+    <div class="hint">
+      <kbd>Ctrl+Shift+T</kbd> 新标签　<kbd>Ctrl+Shift+W</kbd> 关窗格<br>
+      <kbd>Ctrl+Shift+E</kbd> 向右分屏　<kbd>Ctrl+Shift+O</kbd> 向下分屏<br>
+      <kbd>Ctrl+Shift+方向</kbd> 切窗格　<kbd>Ctrl+Tab</kbd> 切标签<br>
+      <kbd>Ctrl+,</kbd> 设置
+    </div>
+  </div>
+
   <div id="status">newma-term</div>
 
   <script src="vendor/xterm.js"></script>
@@ -27,25 +201,54 @@
     const { invoke } = window.__TAURI__.core;
     const { listen } = window.__TAURI__.event;
 
-    const term = new Terminal({
-      fontFamily: 'Cascadia Mono, Consolas, "Microsoft YaHei Mono", monospace',
-      fontSize: 13,
-      cursorBlink: true,
-      theme: {
-        background: '#1a1b20',
-        foreground: '#c9ccd6',
-        cursor: '#c9ccd6',
-        selectionBackground: '#3a3f52',
-      },
-      // Windows 默认 shell 是 PowerShell，让 xterm 按本地约定处理
-      windowsMode: navigator.platform.includes('Win'),
-    });
-    const fit = new FitAddon.FitAddon();
-    term.loadAddon(fit);
-    term.open(document.getElementById('term'));
+    const $ = (id) => document.getElementById(id);
 
-    // 流式 UTF-8 解码：跨 chunk 的中文半字符不乱码
-    const decoder = new TextDecoder('utf-8');
+    // ================= 状态 =================
+    // tab: {uid, tree, activePaneId, el, titleEl}
+    // tree: {type:'pane', uid} | {type:'split', dir:'row'|'col', children:[tree...]}
+    // pane: {uid, id(pty id, 异步), tab, term, fit, div, decoder, ro}
+    let tabs = [];
+    let activeTab = null;
+    const panes = new Map();      // paneUid -> pane
+    const pty2pane = new Map();   // pty id -> paneUid
+    const pendingOutput = new Map(); // pty id -> [b64]，注册完成前先缓冲
+    const seq = { tab: 0, pane: 0 };
+
+    // ================= 设置 =================
+    const SET_KEY = 'newma-term-settings';
+    function loadSettings() {
+      try { return JSON.parse(localStorage.getItem(SET_KEY)) || {}; } catch { return {}; }
+    }
+    function applySettings(persist) {
+      const a = +$('alpha').value / 100;
+      const fs = +$('fontsize').value;
+      const blur = $('acrylic').checked;
+      $('alpha-val').textContent = $('alpha').value + '%';
+      $('font-val').textContent = fs;
+      // 整串颜色由 JS 拼好再注入（CSS 变量拼 rgba 在 WebView2 上不生效）
+      document.documentElement.style.setProperty('--bg-color', `rgba(26,27,32,${a})`);
+      document.documentElement.style.setProperty('--tb-color', `rgba(22,23,28,${Math.min(1, a + 0.05)})`);
+      for (const [, p] of panes) p.term.options.fontSize = fs;
+      invoke('win_set_blur', { enabled: blur }).catch((e) => {
+        const s = $('status');
+        s.textContent = 'blur失败: ' + e;
+        s.classList.add('bad');
+      });
+      if (persist) localStorage.setItem(SET_KEY, JSON.stringify({ alpha: a, font: fs, blur }));
+    }
+    const saved = loadSettings();
+    if (saved.alpha) $('alpha').value = Math.round(saved.alpha * 100);
+    if (saved.font) $('fontsize').value = saved.font;
+    if (saved.blur) $('acrylic').checked = true;
+    // URL 参数后门（自动化验证用）：index.html?alpha=75&blur=1&font=15
+    {
+      const qp = new URLSearchParams(location.search);
+      if (qp.get('alpha')) $('alpha').value = qp.get('alpha');
+      if (qp.get('font')) $('fontsize').value = qp.get('font');
+      if (qp.get('blur') === '1') $('acrylic').checked = true;
+    }
+
+    // ================= PTY 事件 =================
     const b64ToBytes = (b64) => {
       const bin = atob(b64);
       const out = new Uint8Array(bin.length);
@@ -54,27 +257,343 @@
     };
 
     listen('pty-output', ({ payload }) => {
-      term.write(decoder.decode(b64ToBytes(payload), { stream: true }));
+      const pane = panes.get(pty2pane.get(payload.id));
+      if (pane) {
+        pane.term.write(pane.decoder.decode(b64ToBytes(payload.data), { stream: true }));
+        return;
+      }
+      // pane 注册（invoke 返回）与首批输出事件存在竞态，先缓冲后冲放
+      if (!pendingOutput.has(payload.id)) pendingOutput.set(payload.id, []);
+      pendingOutput.get(payload.id).push(payload.data);
     });
-    listen('pty-exit', () => {
-      term.write('\r\n\x1b[90m(shell 已退出)\x1b[0m\r\n');
-      const s = document.getElementById('status');
+
+    listen('pty-exit', ({ payload }) => {
+      const pane = panes.get(pty2pane.get(payload.id));
+      if (!pane) return;
+      pane.exited = true;
+      pane.term.write('\r\n\x1b[90m(shell 已退出)\x1b[0m\r\n');
+      const s = $('status');
       s.textContent = 'shell 已退出'; s.classList.add('bad');
     });
 
-    term.onData((data) => invoke('pty_write', { data }));
-
-    function fitAndResize() {
-      fit.fit();
-      invoke('pty_resize', { cols: term.cols, rows: term.rows }).catch(() => {});
+    // ================= pane 生命周期 =================
+    function makeTerminalOptions() {
+      return {
+        fontFamily: 'Cascadia Mono, Consolas, "Microsoft YaHei Mono", monospace',
+        fontSize: +$('fontsize').value,
+        cursorBlink: true,
+        allowTransparency: true, // 让 body 的 rgba 背景透出来
+        theme: {
+          background: '#00000000', // 背景交给 body（跟随不透明度设置）
+          foreground: '#c9ccd6',
+          cursor: '#c9ccd6',
+          selectionBackground: '#3a3f52',
+        },
+        // Windows 默认 shell 是 PowerShell，让 xterm 按本地约定处理
+        windowsMode: navigator.platform.includes('Win'),
+      };
     }
-    window.addEventListener('resize', fitAndResize);
-    // 字体加载完成后宽度会变，再校一次
-    document.fonts?.ready.then(fitAndResize);
 
-    fitAndResize();
-    term.focus();
-    document.getElementById('status').textContent = `newma-term · ${term.cols}×${term.rows}`;
+    function createPane(tab) {
+      const uid = ++seq.pane;
+      const div = document.createElement('div');
+      div.className = 'pane';
+      const term = new Terminal(makeTerminalOptions());
+      const fit = new FitAddon.FitAddon();
+      term.loadAddon(fit);
+      term.open(div);
+      const pane = {
+        uid, id: null, tab, term, fit, div,
+        decoder: new TextDecoder('utf-8'),
+        exited: false, ro: null,
+      };
+
+      // 拦截自家快捷键：不让它们进 PTY（逻辑统一在 window keydown 执行）
+      term.attachCustomKeyEventHandler((e) => {
+        if (e.type !== 'keydown') return true;
+        return !isOurShortcut(e);
+      });
+      term.onData((data) => {
+        if (pane.id != null) invoke('pty_write', { id: pane.id, data }).catch(() => {});
+      });
+      term.onTitleChange((t) => {
+        if (t && tab.activePaneId === uid) setTabTitle(tab, t);
+      });
+      div.addEventListener('mousedown', () => setActivePane(uid), true);
+
+      pane.ro = new ResizeObserver(() => { syncSize(pane); updateStatus(); });
+      pane.ro.observe(div);
+
+      invoke('pty_create', {}).then((id) => {
+        pane.id = id;
+        pty2pane.set(id, uid);
+        const buf = pendingOutput.get(id);
+        if (buf) {
+          for (const b of buf) term.write(pane.decoder.decode(b64ToBytes(b), { stream: true }));
+          pendingOutput.delete(id);
+        }
+        // 创建时容器可能已挂载，补一次尺寸同步
+        syncSize(pane);
+      }).catch((e) => {
+        term.write(`\r\n\x1b[31mPTY 创建失败: ${e}\x1b[0m\r\n`);
+      });
+
+      panes.set(uid, pane);
+      return { type: 'pane', uid };
+    }
+
+    function syncSize(pane) {
+      if (!pane.div.isConnected || pane.div.clientWidth < 40 || pane.div.clientHeight < 40) return;
+      try { pane.fit.fit(); } catch { return; }
+      if (pane.cols === pane.term.cols && pane.rows === pane.term.rows) return;
+      pane.cols = pane.term.cols;
+      pane.rows = pane.term.rows;
+      if (pane.id != null) invoke('pty_resize', { id: pane.id, cols: pane.term.cols, rows: pane.term.rows }).catch(() => {});
+    }
+
+    function disposePane(pane) {
+      if (pane.id != null) invoke('pty_kill', { id: pane.id }).catch(() => {});
+      pane.ro.disconnect();
+      pty2pane.delete(pane.id);
+      panes.delete(pane.uid);
+      pane.term.dispose();
+      pane.div.remove();
+    }
+
+    // ================= 树操作 =================
+    function treePanes(tree, out = []) {
+      if (tree.type === 'pane') out.push(tree.uid);
+      else tree.children.forEach((c) => treePanes(c, out));
+      return out;
+    }
+    function splitAt(tree, uid, dir, newLeaf) {
+      if (tree.type === 'pane') {
+        if (tree.uid === uid) return { type: 'split', dir, children: [tree, newLeaf] };
+        return tree;
+      }
+      return { type: 'split', dir: tree.dir, children: tree.children.map((c) => splitAt(c, uid, dir, newLeaf)) };
+    }
+    function removeAt(tree, uid) {
+      if (tree.type === 'pane') return tree.uid === uid ? null : tree;
+      const children = tree.children.map((c) => removeAt(c, uid)).filter(Boolean);
+      if (children.length === 0) return null;
+      if (children.length === 1) return children[0]; // 单子 split 收缩
+      return { type: 'split', dir: tree.dir, children };
+    }
+
+    function renderTree(node, container) {
+      if (node.type === 'pane') {
+        const p = panes.get(node.uid);
+        if (p) {
+          p.div.classList.toggle('active-pane', node.uid === activeTab.activePaneId);
+          container.appendChild(p.div);
+        }
+        return;
+      }
+      const d = document.createElement('div');
+      d.className = 'split ' + node.dir;
+      node.children.forEach((c) => renderTree(c, d));
+      container.appendChild(d);
+    }
+    function renderTab() {
+      const main = $('main');
+      main.innerHTML = '';
+      if (activeTab) renderTree(activeTab.tree, main);
+    }
+
+    // ================= tab 操作 =================
+    function setTabTitle(tab, title) {
+      tab.title = title;
+      if (tab.titleEl) tab.titleEl.textContent = title;
+    }
+
+    function newTab() {
+      const tab = { uid: ++seq.tab, tree: null, activePaneId: null, el: null, titleEl: null, title: '终端' };
+      tab.tree = createPane(tab);
+      tab.activePaneId = tab.tree.uid;
+      tabs.push(tab);
+      renderTabs();
+      switchTab(tab);
+    }
+
+    function renderTabs() {
+      const bar = $('tabs');
+      bar.innerHTML = '';
+      for (const t of tabs) {
+        const el = document.createElement('div');
+        el.className = 'tab' + (t === activeTab ? ' active' : '');
+        const title = document.createElement('span');
+        title.className = 't-title';
+        title.textContent = t.title;
+        const close = document.createElement('span');
+        close.className = 't-close';
+        close.textContent = '✕';
+        close.title = '关闭标签';
+        close.addEventListener('click', (e) => { e.stopPropagation(); closeTab(t); });
+        el.appendChild(title);
+        el.appendChild(close);
+        el.addEventListener('click', () => switchTab(t));
+        bar.appendChild(el);
+        t.el = el;
+        t.titleEl = title;
+      }
+    }
+
+    function switchTab(tab) {
+      activeTab = tab;
+      renderTabs();
+      renderTab();
+      setActivePane(tab.activePaneId);
+    }
+
+    function closeTab(tab) {
+      const i = tabs.indexOf(tab);
+      if (i < 0) return;
+      for (const uid of treePanes(tab.tree)) disposePane(panes.get(uid));
+      tabs.splice(i, 1);
+      if (tabs.length === 0) {
+        invoke('win_close');
+        return;
+      }
+      if (activeTab === tab) switchTab(tabs[Math.min(i, tabs.length - 1)]);
+      else renderTabs();
+    }
+
+    // ================= 焦点/激活 =================
+    function setActivePane(uid) {
+      if (!activeTab) return;
+      activeTab.activePaneId = uid;
+      for (const [u, p] of panes) {
+        p.div.classList.toggle('active-pane', u === uid);
+      }
+      const p = panes.get(uid);
+      if (p) {
+        p.term.focus();
+        updateStatus();
+      }
+    }
+
+    function updateStatus() {
+      const s = $('status');
+      const p = activeTab && panes.get(activeTab.activePaneId);
+      if (!p) { s.textContent = 'newma-term'; return; }
+      const n = treePanes(activeTab.tree).length;
+      s.classList.remove('bad');
+      if (p.exited) { s.textContent = 'shell 已退出'; s.classList.add('bad'); return; }
+      s.textContent = `T${tabs.length}P${n} · ${p.term.cols}×${p.term.rows}`;
+    }
+
+    // ================= 分屏/导航 =================
+    function split(dir) {
+      if (!activeTab) return;
+      const leaf = createPane(activeTab);
+      activeTab.tree = splitAt(activeTab.tree, activeTab.activePaneId, dir, leaf);
+      activeTab.activePaneId = leaf.uid;
+      renderTab();
+      setActivePane(leaf.uid);
+    }
+
+    function closeActivePane() {
+      if (!activeTab) return;
+      const uid = activeTab.activePaneId;
+      const pane = panes.get(uid);
+      if (!pane) return;
+      disposePane(pane);
+      const tree = removeAt(activeTab.tree, uid);
+      if (!tree) { closeTab(activeTab); return; }
+      activeTab.tree = tree;
+      if (activeTab.activePaneId === uid) activeTab.activePaneId = treePanes(tree)[0];
+      renderTab();
+      setActivePane(activeTab.activePaneId);
+    }
+
+    function moveFocus(dir) {
+      if (!activeTab) return;
+      const cur = panes.get(activeTab.activePaneId);
+      if (!cur) return;
+      const r = cur.div.getBoundingClientRect();
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      const mine = new Set(treePanes(activeTab.tree));
+      let best = null, bestD = Infinity;
+      for (const uid of mine) {
+        if (uid === activeTab.activePaneId) continue;
+        const p = panes.get(uid);
+        if (!p || !p.div.isConnected) continue;
+        const b = p.div.getBoundingClientRect();
+        const bx = b.left + b.width / 2, by = b.top + b.height / 2;
+        const ok =
+          (dir === 'right' && bx > cx + 10) ||
+          (dir === 'left' && bx < cx - 10) ||
+          (dir === 'down' && by > cy + 10) ||
+          (dir === 'up' && by < cy - 10);
+        if (!ok) continue;
+        const d = Math.abs(bx - cx) + Math.abs(by - cy);
+        if (d < bestD) { bestD = d; best = uid; }
+      }
+      if (best != null) setActivePane(best);
+    }
+
+    function cycleTab(step) {
+      if (tabs.length < 2) return;
+      const i = tabs.indexOf(activeTab);
+      switchTab(tabs[(i + step + tabs.length) % tabs.length]);
+    }
+
+    // ================= 快捷键 =================
+    function isOurShortcut(e) {
+      const k = (e.key || '').toLowerCase();
+      const cs = e.ctrlKey && e.shiftKey && !e.altKey;
+      if (cs && ['t', 'w', 'e', 'o', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(k)) return true;
+      if (e.ctrlKey && !e.shiftKey && (k === 'tab' || e.key === ',')) return true;
+      return false;
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (!isOurShortcut(e)) return;
+      e.preventDefault();
+      const k = (e.key || '').toLowerCase();
+      const cs = e.ctrlKey && e.shiftKey;
+      if (cs && k === 't') newTab();
+      else if (cs && k === 'w') closeActivePane();
+      else if (cs && k === 'e') split('row');
+      else if (cs && k === 'o') split('col');
+      else if (cs && k.startsWith('arrow')) moveFocus(k.slice(5));
+      else if (e.ctrlKey && k === 'tab') cycleTab(e.shiftKey ? -1 : 1);
+      else if (e.key === ',') toggleSettings();
+    });
+
+    // ================= 设置面板 =================
+    function toggleSettings(force) {
+      const el = $('settings');
+      const show = force !== undefined ? force : el.hidden;
+      el.hidden = !show;
+    }
+    $('gear').addEventListener('click', (e) => { e.stopPropagation(); toggleSettings(); });
+    $('settings').addEventListener('mousedown', (e) => e.stopPropagation());
+    document.addEventListener('mousedown', (e) => {
+      if (!$('settings').hidden && !$('settings').contains(e.target) && e.target !== $('gear')) toggleSettings(false);
+    });
+    $('alpha').addEventListener('input', () => applySettings(true));
+    $('fontsize').addEventListener('input', () => applySettings(true));
+    $('acrylic').addEventListener('change', () => applySettings(true));
+
+    // ================= 窗口按钮/杂项 =================
+    $('w-min').addEventListener('click', () => invoke('win_min'));
+    $('w-max').addEventListener('click', () => invoke('win_max_toggle'));
+    $('w-close').addEventListener('click', () => invoke('win_close'));
+    $('newtab').addEventListener('click', () => newTab());
+    window.addEventListener('resize', () => {
+      // 窗口尺寸变化 → pane RO 自然触发；这里兜底一次活动 pane
+      const p = activeTab && panes.get(activeTab.activePaneId);
+      if (p) { try { p.fit.fit(); } catch {} }
+    });
+
+    // 终端里不要 WebView 的默认右键菜单（表情/粘贴那个很出戏）
+    window.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    // ================= 启动 =================
+    applySettings(false);
+    newTab();
   </script>
 </body>
 </html>
