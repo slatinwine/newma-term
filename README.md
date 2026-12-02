@@ -9,7 +9,7 @@ Windows 原生多标签分屏终端。**Tauri 2 + ConPTY + xterm.js**，单个 e
 
 ## 安装
 
-从 [Releases](https://github.com/slatinwine/newma-term/releases) 下载 zip，解压后双击 `newma-term.exe`——
+从 [Releases](https://github.com/LJ001/newma-term/releases) 下载 zip，解压后双击 `newma-term.exe`——
 绿色免安装，单文件 8.5MB，配置与 WebView 数据都在 exe 旁边，删目录即卸载。
 
 要求 Windows 10 1809+ / Windows 11（需 [WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)，Win11 自带）。
