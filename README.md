@@ -1,5 +1,7 @@
 # newma-term
 
+![newma-term](docs/screenshot.png)
+
 Windows 原生多标签分屏终端。**Tauri 2 + ConPTY + xterm.js**，单个 exe、无 Electron、无捆绑 Node、无 CDN。
 
 启动即用：中文/IME、任意 TUI 程序（vim/htop 类）。
