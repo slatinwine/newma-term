@@ -9,8 +9,9 @@ AI 原生是规划中的灵魂功能（Ctrl+K 自然语言 → 命令 → 执行
 
 - **多标签**：增删/切换，shell 标题自动同步到标签
 - **递归分屏**：向右/向下无限分割，分隔条可拖拽调比例（15%–85%），单子节点自动收缩
-- **半透明 + 磨砂**：背景不透明度 40%–100% 可调，可开亚克力毛玻璃（Win11 22H2+ 官方
-  backdrop API，老系统自动回落未公开 accent API），设置即时生效并持久化
+- **半透明 + 磨砂**：背景不透明度 40%–100% 可调，可开亚克力毛玻璃（未公开
+  `ACCENT_ENABLE_ACRYLICBLURBEHIND` API，Windows Terminal 同款实时透出模糊），
+  设置即时生效并持久化
 - **融合式标题栏**：标签栏即标题栏（无系统边框），空白处拖动窗口
 - **每窗格独立 ConPTY**：关窗格即杀进程，关窗全杀，不留孤儿 shell
 - 输出流式 UTF-8 解码（跨 chunk 中文半字符不乱码）
@@ -53,7 +54,7 @@ ui/vendor/              构建机 npm install 后生成，不入库
 ## 已知限制
 
 - Windows only（ConPTY + WebView2）
-- 磨砂依赖 DWM backdrop：Win11 22H2+ 为官方 API 路径，更老系统回落未公开 accent API（效果不保证）
+- 磨砂走未公开 API（`SetWindowCompositionAttribute`），系统更新理论上可能变化
 - 分屏比例不持久化（窗口重开复位均分）
 - 关标签无确认（无会话保持概念，接入 newma 会话后再考虑）
 

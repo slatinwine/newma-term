@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 
 use base64::Engine;
@@ -192,46 +192,16 @@ fn win_close(app: AppHandle) {
     }
 }
 
-// ---- 磨砂：双层窗口法 ----
-// 实测结论（2026-12-02，Win11 26200）：
-//  · DWMBT_* 系统 backdrop 只采样壁纸、不透后方窗口（微软为 Win11 应用设计）
-//  · ACCENT_ENABLE_ACRYLICBLURBEHIND 才是"实时透出+模糊"（Windows Terminal 同款），
-//    但要求窗口有传统渲染路径；本应用主窗口是 NOREDIRECTIONBITMAP
-//    （Tauri transparent 实现），accent 在其上无效（实测纯黑）
-// 破局：垫一个普通 Win32 窗口在主窗口正下方（WS_POPUP、不画背景），
-// 对它应用 accent acrylic——模糊真实生效；主窗口 WebView 透明处露出磨砂。
-// 跟随：tauri Moved/Resized/Focused 事件即时同步 + 200ms timer 兜底
-// （z 序维护、主窗口最小化时隐藏）。
-
-#[repr(C)]
-struct Rect {
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
-}
-
-#[repr(C)]
-struct WndClassExW {
-    cb_size: u32,
-    style: u32,
-    lpfn_wnd_proc: Option<unsafe extern "system" fn(isize, u32, usize, isize) -> isize>,
-    cb_cls_extra: i32,
-    cb_wnd_extra: i32,
-    h_instance: isize,
-    h_icon: isize,
-    h_cursor: isize,
-    h_background: isize, // 0 = 不画背景，accent 模糊层直接可见
-    lpsz_menu_name: *const u16,
-    lpsz_class_name: *const u16,
-    h_icon_sm: isize,
-}
+// ---- 磨砂：未公开 accent API 直接作用于主窗口 ----
+// SetWindowCompositionAttribute(ACCENT_ENABLE_ACRYLICBLURBEHIND) = Windows Terminal
+// 同款实时透出模糊。tint=0（纯模糊），"透"的浓度由前端 body rgba 控制。
+// （此前的 DWMBT backdrop 只采壁纸不透窗口；双层垫窗法边缘会露框——均弃用。）
 
 #[repr(C)]
 struct AccentPolicy {
     state: u32,
     flags: u32,
-    color: u32, // AARRGGBB tint
+    color: u32, // AARRGGBB tint；0 = 纯模糊无底色
     animation: u32,
 }
 
@@ -242,54 +212,16 @@ struct WinCompAttrData {
     size: u32,
 }
 
-#[link(name = "user32")]
-extern "system" {
-    fn RegisterClassExW(wc: *const WndClassExW) -> u16;
-    fn CreateWindowExW(
-        ex_style: u32, class: *const u16, name: *const u16, style: u32,
-        x: i32, y: i32, w: i32, h: i32, parent: isize, menu: isize,
-        inst: isize, param: *const core::ffi::c_void,
-    ) -> isize;
-    fn DefWindowProcW(hwnd: isize, msg: u32, wp: usize, lp: isize) -> isize;
-    fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
-    fn GetWindowRect(hwnd: isize, r: *mut Rect) -> i32;
-    fn ShowWindow(hwnd: isize, cmd: i32) -> i32;
-    fn DestroyWindow(hwnd: isize) -> i32;
-    fn IsIconic(hwnd: isize) -> i32;
-    fn SetTimer(
-        hwnd: isize,
-        id: usize,
-        ms: u32,
-        cb: Option<unsafe extern "system" fn(isize, u32, usize, u32)>,
-    ) -> usize;
-    fn KillTimer(hwnd: isize, id: usize) -> i32;
-}
-
 #[link(name = "kernel32")]
 extern "system" {
     fn GetModuleHandleA(name: *const u8) -> isize;
     fn GetProcAddress(module: isize, name: *const u8) -> *const core::ffi::c_void;
 }
 
-const WS_POPUP: u32 = 0x8000_0000;
-const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
-const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
-const WS_EX_TRANSPARENT: u32 = 0x0000_0020; // 鼠标穿透（边缘露出时不挡点击）
-const SWP_NOACTIVATE: u32 = 0x0010;
-const SWP_SHOWWINDOW: u32 = 0x0040;
-const SW_HIDE: i32 = 0;
-const SW_SHOW: i32 = 5;
-const WM_TIMER: u32 = 0x0113;
-const WM_DESTROY: u32 = 0x0002;
-
-static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
-static BG_HWND: AtomicIsize = AtomicIsize::new(0);
-static BG_WANTED: AtomicBool = AtomicBool::new(false);
-
 // SetWindowCompositionAttribute 是未公开 API，不在导入库里，运行时取地址
 type SwcaFn = unsafe extern "system" fn(isize, *const WinCompAttrData) -> i32;
 
-fn set_accent_tint(hwnd: isize, state: u32, color: u32) {
+fn set_accent(hwnd: isize, state: u32, color: u32) {
     unsafe {
         let user32 = GetModuleHandleA(b"user32.dll\0".as_ptr());
         if user32 == 0 {
@@ -308,82 +240,6 @@ fn set_accent_tint(hwnd: isize, state: u32, color: u32) {
     }
 }
 
-/// bg 窗口贴到主窗口正下方（z 序 = main 之下第一位）并同步矩形
-fn sync_bg_window(bg: isize, main: isize) {
-    unsafe {
-        let mut r = Rect { left: 0, top: 0, right: 0, bottom: 0 };
-        if GetWindowRect(main, &mut r) == 0 {
-            return;
-        }
-        SetWindowPos(
-            bg, main, r.left, r.top, r.right - r.left, r.bottom - r.top,
-            SWP_NOACTIVATE | SWP_SHOWWINDOW,
-        );
-    }
-}
-
-unsafe extern "system" fn bg_wnd_proc(hwnd: isize, msg: u32, wp: usize, lp: isize) -> isize {
-    if msg == WM_TIMER {
-        let main = MAIN_HWND.load(Ordering::SeqCst);
-        if main != 0 {
-            if IsIconic(main) != 0 {
-                ShowWindow(hwnd, SW_HIDE); // 主窗口最小化时不能留磨砂幽灵
-            } else if BG_WANTED.load(Ordering::SeqCst) {
-                sync_bg_window(hwnd, main);
-            }
-        }
-        return 0;
-    }
-    if msg == WM_DESTROY {
-        KillTimer(hwnd, 1);
-        BG_HWND.store(0, Ordering::SeqCst);
-    }
-    DefWindowProcW(hwnd, msg, wp, lp)
-}
-
-fn ensure_bg_window(main: isize) {
-    if BG_HWND.load(Ordering::SeqCst) != 0 {
-        return;
-    }
-    unsafe {
-        let inst = GetModuleHandleA(std::ptr::null());
-        let mut class_name: Vec<u16> = "NewmaTermBg".encode_utf16().collect();
-        class_name.push(0);
-        let wc = WndClassExW {
-            cb_size: std::mem::size_of::<WndClassExW>() as u32,
-            style: 0,
-            lpfn_wnd_proc: Some(bg_wnd_proc),
-            cb_cls_extra: 0,
-            cb_wnd_extra: 0,
-            h_instance: inst,
-            h_icon: 0,
-            h_cursor: 0,
-            h_background: 0,
-            lpsz_menu_name: std::ptr::null(),
-            lpsz_class_name: class_name.as_ptr(),
-            h_icon_sm: 0,
-        };
-        let _ = RegisterClassExW(&wc); // 重复注册返回 0，忽略
-        let mut r = Rect { left: 0, top: 0, right: 0, bottom: 0 };
-        GetWindowRect(main, &mut r);
-        let hwnd = CreateWindowExW(
-            WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT,
-            class_name.as_ptr(),
-            std::ptr::null(),
-            WS_POPUP,
-            r.left, r.top, r.right - r.left, r.bottom - r.top,
-            0, 0, inst, std::ptr::null(),
-        );
-        if hwnd == 0 {
-            log("bg window 创建失败");
-            return;
-        }
-        BG_HWND.store(hwnd, Ordering::SeqCst);
-        SetTimer(hwnd, 1, 200, None);
-        log(&format!("bg window: {hwnd:#x}"));
-    }
-}
-
 #[tauri::command]
 fn win_set_blur(app: AppHandle, enabled: bool) -> Result<(), InvokeError> {
     let Some(w) = main_window(&app) else {
@@ -393,24 +249,12 @@ fn win_set_blur(app: AppHandle, enabled: bool) -> Result<(), InvokeError> {
         Ok(h) => h.0 as isize,
         Err(_) => return Ok(()),
     };
-    MAIN_HWND.store(main, Ordering::SeqCst);
-    BG_WANTED.store(enabled, Ordering::SeqCst);
     log(&format!("win_set_blur: enabled={enabled} main={main:#x}"));
     if enabled {
-        ensure_bg_window(main);
-        let bg = BG_HWND.load(Ordering::SeqCst);
-        if bg != 0 {
-            // tint：轻底色（~31% 深灰蓝），"透"的浓度仍由前端 body rgba 主导
-            set_accent_tint(bg, 4 /* ACCENT_ENABLE_ACRYLICBLURBEHIND */, 0x50_26_27_20);
-            sync_bg_window(bg, main);
-            unsafe { ShowWindow(bg, SW_SHOW) };
-        }
+        // 4 = ACCENT_ENABLE_ACRYLICBLURBEHIND，tint 全透（浓度交给前端）
+        set_accent(main, 4, 0);
     } else {
-        let bg = BG_HWND.load(Ordering::SeqCst);
-        if bg != 0 {
-            unsafe { ShowWindow(bg, SW_HIDE) };
-            set_accent_tint(bg, 1 /* ACCENT_DISABLE */, 0);
-        }
+        set_accent(main, 1 /* ACCENT_DISABLE */, 0);
     }
     Ok(())
 }
@@ -426,21 +270,6 @@ fn main() {
 
     tauri::Builder::default()
         .manage(Ptys(Mutex::new(HashMap::new())))
-        .on_window_event(|_window, event| {
-            // 磨砂背景窗口即时跟随主窗口（事件驱动；200ms timer 另有兜底）
-            if matches!(
-                event,
-                tauri::WindowEvent::Moved(_)
-                    | tauri::WindowEvent::Resized(_)
-                    | tauri::WindowEvent::Focused(true)
-            ) {
-                let bg = BG_HWND.load(Ordering::SeqCst);
-                let main = MAIN_HWND.load(Ordering::SeqCst);
-                if bg != 0 && main != 0 && BG_WANTED.load(Ordering::SeqCst) {
-                    sync_bg_window(bg, main);
-                }
-            }
-        })
         .invoke_handler(tauri::generate_handler![
             pty_create,
             pty_write,
@@ -465,10 +294,6 @@ fn main() {
                             let _ = p.child.kill();
                         }
                     }
-                }
-                let bg = BG_HWND.load(Ordering::SeqCst);
-                if bg != 0 {
-                    unsafe { DestroyWindow(bg) };
                 }
                 log("exit: 全部 PTY 已清理");
             }
