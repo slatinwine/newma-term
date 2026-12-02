@@ -2,7 +2,7 @@
   "name": "newma-term",
   "version": "0.1.0",
   "private": true,
-  "description": "newma 终端：Tauri + ConPTY + xterm.js，AI 原生终端（大脑：newma-cli）",
+  "description": "Windows 原生多标签分屏终端（Tauri 2 + ConPTY + xterm.js），AI 原生是规划中的灵魂功能",
   "scripts": {
     "tauri": "tauri",
     "vendor": "node scripts/sync-vendor.mjs",

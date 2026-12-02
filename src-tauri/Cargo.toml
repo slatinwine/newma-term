@@ -1,7 +1,7 @@
 [package]
 name = "newma-term"
 version = "0.1.0"
-description = "newma 终端（Tauri + ConPTY + xterm.js）"
+description = "Windows 原生多标签分屏终端（Tauri + ConPTY + xterm.js）"
 edition = "2021"
 
 [build-dependencies]

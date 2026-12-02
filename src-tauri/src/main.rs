@@ -1,5 +1,6 @@
-// newma-term：Tauri + ConPTY + xterm.js（v2：多标签/分屏/半透明）
+// newma-term：Windows 原生多标签分屏终端（Tauri + ConPTY + xterm.js）
 //
+// 独立项目；规划中的 AI 功能（Ctrl+K 自然语言→命令）由 newma-cli 可选提供。
 // 职责划分：Rust 管 PTY 池与窗口效果（输出事件带 pty id 由前端路由，
 // 输入/resize/kill 按 id 寻址），前端 xterm.js 管每个 pane 的渲染/解码。
 
