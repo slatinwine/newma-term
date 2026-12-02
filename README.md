@@ -7,6 +7,20 @@ Windows 原生多标签分屏终端。**Tauri 2 + ConPTY + xterm.js**，单个 e
 启动即用：中文/IME、任意 TUI 程序（vim/htop 类）。
 一个诚实、好用的纯终端——没有 AI 功能，没有花活。
 
+## 安装
+
+从 [Releases](https://github.com/slatinwine/newma-term/releases) 下载 zip，解压后双击 `newma-term.exe`——
+绿色免安装，单文件 8.5MB，配置与 WebView 数据都在 exe 旁边，删目录即卸载。
+
+要求 Windows 10 1809+ / Windows 11（需 [WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)，Win11 自带）。
+新编译的未签名 exe 可能被杀软误报，自行放行即可。
+
+## 使用
+
+- 双击打开，默认起一个 PowerShell 标签（装了 pwsh 则自动优先）
+- `Ctrl+,` 打开设置：不透明度 / 磨砂 / 字号
+- 快捷键见下表；分屏后拖中间的分割条可调比例
+
 ## 功能
 
 - **多标签**：增删/切换，shell 标题自动同步到标签
@@ -28,7 +42,7 @@ Windows 原生多标签分屏终端。**Tauri 2 + ConPTY + xterm.js**，单个 e
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | 切换标签 |
 | `Ctrl+,` / `Esc` | 打开 / 关闭设置 |
 
-## 构建
+## 从源码构建
 
 前置：Rust（MSVC toolchain）、Node.js（仅用于同步 vendor 文件）。
 
