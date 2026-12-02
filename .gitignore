@@ -6,3 +6,4 @@ ui/vendor/
 shot-*.png
 *.log
 webview-data/
+dist/
