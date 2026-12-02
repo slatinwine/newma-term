@@ -192,23 +192,100 @@ fn win_close(app: AppHandle) {
     }
 }
 
-/// 半透明的"糊"：Acrylic（Win11 亚克力模糊）。关 = 清除效果恢复纯透明。
-/// "透"的浓度由前端背景 rgba 控制，两者独立。
+// ---- 磨砂（FFI 绕过 tao）----
+// tao 的 Effect::Acrylic 走 ACCENT_ENABLE_ACRYLICBLURBEHIND，但本应用
+// transparent:true 的窗口带 WS_EX_NOREDIRECTIONBITMAP（无 redirection
+// surface），accent 层没地方画 → 无效果。改用两条原生路径实测：
+//   backdrop: DwmSetWindowAttribute(DWMWA_SYSTEMBACKDROP_TYPE) — Win11 22H2+，
+//             DWM 直接画材质层（DWMBT_TRANSIENTWINDOW = 实时亚克力），
+//             不依赖 redirection surface，理论上与透明 WebView 兼容
+//   accent:   SetWindowCompositionAttribute(ACCENT_ENABLE_ACRYLICBLURBEHIND)
+//             Win10 时代未公开 API，带 tint，留作对照
+
+#[repr(C)]
+struct AccentPolicy {
+    state: u32,
+    flags: u32,
+    color: u32, // AARRGGBB tint；浓度由前端 rgba 承担，这里保持 0
+    animation: u32,
+}
+
+#[repr(C)]
+struct WinCompAttrData {
+    attrib: u32, // 19 = WCA_ACCENT_POLICY
+    data: *const AccentPolicy,
+    size: u32,
+}
+
+#[link(name = "dwmapi")]
+extern "system" {
+    fn DwmSetWindowAttribute(
+        hwnd: isize,
+        attr: u32,
+        value: *const core::ffi::c_void,
+        cb: u32,
+    ) -> i32;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetModuleHandleA(name: *const u8) -> isize;
+    fn GetProcAddress(module: isize, name: *const u8) -> *const core::ffi::c_void;
+}
+
+// SetWindowCompositionAttribute 是未公开 API，不在导入库里，运行时取地址
+type SwcaFn = unsafe extern "system" fn(isize, *const WinCompAttrData) -> i32;
+
+fn set_accent(hwnd: isize, state: u32) {
+    unsafe {
+        let user32 = GetModuleHandleA(b"user32.dll\0".as_ptr());
+        if user32 == 0 {
+            return;
+        }
+        let proc: Option<SwcaFn> =
+            std::mem::transmute(GetProcAddress(user32, b"SetWindowCompositionAttribute\0".as_ptr()));
+        let Some(swca) = proc else { return };
+        let policy = AccentPolicy { state, flags: 0, color: 0, animation: 0 };
+        let data = WinCompAttrData {
+            attrib: 19,
+            data: &policy,
+            size: std::mem::size_of::<AccentPolicy>() as u32,
+        };
+        swca(hwnd, &data);
+    }
+}
+
+const DWMWA_SYSTEMBACKDROP_TYPE: u32 = 38;
+
+/// 1=NONE 2=MAINWINDOW(Mica) 3=TRANSIENTWINDOW(Acrylic) 4=TABBED(Mica Alt)
+fn set_backdrop(hwnd: isize, kind: u32) -> bool {
+    unsafe {
+        DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &kind as *const u32 as _, 4) == 0
+    }
+}
+
 #[tauri::command]
 fn win_set_blur(app: AppHandle, enabled: bool) -> Result<(), InvokeError> {
     let Some(w) = main_window(&app) else {
         return Ok(());
     };
+    let hwnd = match w.hwnd() {
+        Ok(h) => h.0 as isize,
+        Err(_) => return Ok(()),
+    };
+    log(&format!("win_set_blur: enabled={enabled} hwnd={hwnd:#x}"));
     if !enabled {
-        // 空效果列表即清除
-        let none = tauri::window::EffectsBuilder::new().effects(Vec::new()).build();
-        return w.set_effects(none).map_err(err);
+        set_backdrop(hwnd, 1); // DWMBT_NONE
+        set_accent(hwnd, 1); // ACCENT_DISABLE
+        return Ok(());
     }
-    let effects = tauri::window::EffectsBuilder::new()
-        .effect(tauri::window::Effect::Acrylic)
-        .state(tauri::window::EffectState::Active)
-        .build();
-    w.set_effects(effects).map_err(err)
+    set_accent(hwnd, 1);
+    // 主路径：Win11 22H2+ 官方 backdrop（DWM 画材质层，与透明 WebView 兼容）。
+    // 调用失败（老系统）时回落 Win10 时代的未公开 accent API。
+    if !set_backdrop(hwnd, 3) {
+        set_accent(hwnd, 4); // ACCENT_ENABLE_ACRYLICBLURBEHIND
+    }
+    Ok(())
 }
 
 fn main() {
