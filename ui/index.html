@@ -7,19 +7,19 @@
   <link rel="stylesheet" href="vendor/xterm.css">
   <style>
     :root {
-      --bg: 26, 27, 32;
-      --fg: #c9ccd6;
-      --muted: #6b7080;
-      --border: #2a2c38;
-      --tab-active: #333647;
-      --tab-hover: #292c39;
+      --bg: 26, 27, 38;        /* #1a1b26，Tokyo Night 基调：深蓝黑 */
+      --fg: #a9b1d6;
+      --muted: #565f89;
+      --border: #292e42;
+      --tab-active: #2f334d;
+      --tab-hover: #252a3f;
       --titlebar-h: 36px;
     }
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body {
       height: 100%;
       /* rgba(var(--x), var(--y)) 组合在本机 WebView2 不生效（全透），颜色整串由 JS 拼好注入 */
-      background: var(--bg-color, #1a1b20);
+      background: var(--bg-color, #1a1b26);
       color: var(--fg);
       overflow: hidden;
       font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
@@ -82,7 +82,7 @@
       visibility: hidden;
     }
     .tab:hover .t-close, .tab.active .t-close { visibility: visible; }
-    .tab .t-close:hover { background: rgba(255, 255, 255, 0.10); color: #e8798a; }
+    .tab .t-close:hover { background: rgba(255, 255, 255, 0.10); color: #f7768e; }
 
     .tbtn {
       width: 26px; height: 26px;
@@ -100,10 +100,10 @@
     .wbtn {
       width: 46px; height: 100%;
       display: flex; align-items: center; justify-content: center;
-      color: #9298ab;
+      color: #9aa5ce;
       transition: background .1s ease, color .1s ease;
     }
-    .wbtn:hover { background: rgba(255, 255, 255, 0.07); color: #d6d9e2; }
+    .wbtn:hover { background: rgba(255, 255, 255, 0.07); color: #c0caf5; }
     .wbtn:active { background: rgba(255, 255, 255, 0.04); }
     #w-close:hover { background: #c42b1c; color: #fff; }
     #w-close:active { background: #b02a1d; color: #fff; }
@@ -114,7 +114,7 @@
     .split.row { flex-direction: row; }
     .split.col { flex-direction: column; }
     .divider { flex: none; z-index: 5; background: var(--border); transition: background .12s ease; }
-    .divider:hover, body.resizing .divider.dragging { background: #4a5170; }
+    .divider:hover, body.resizing .divider.dragging { background: #4169bb; }
     .split.row > .divider { width: 4px; cursor: col-resize; }
     .split.col > .divider { height: 4px; cursor: row-resize; }
     body.resizing { user-select: none; }
@@ -134,7 +134,7 @@
       top: calc(var(--titlebar-h) + 6px);
       right: 10px;
       width: 292px;
-      background: rgba(30, 32, 41, 0.98);
+      background: rgba(31, 33, 49, 0.98);
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 14px 16px 12px;
@@ -157,8 +157,8 @@
     }
     #settings .row .val { color: var(--fg); font-variant-numeric: tabular-nums; }
     #settings label { display: flex; align-items: center; gap: 8px; }
-    #settings input[type="range"] { width: 100%; accent-color: #7c88c9; height: 18px; }
-    #settings input[type="checkbox"] { accent-color: #7c88c9; }
+    #settings input[type="range"] { width: 100%; accent-color: #7aa2f7; height: 18px; }
+    #settings input[type="checkbox"] { accent-color: #7aa2f7; }
     #settings .hint {
       margin-top: 14px;
       padding-top: 11px;
@@ -168,13 +168,13 @@
       line-height: 2;
     }
     #settings kbd {
-      background: #2b2d3a;
-      border: 1px solid #383b4a;
+      background: #2a2f45;
+      border: 1px solid #3b4261;
       border-radius: 4px;
       padding: 0 5px;
       font-family: Consolas, monospace;
       font-size: 10px;
-      color: #aeb2c2;
+      color: #9aa5ce;
     }
 
     #status {
@@ -182,7 +182,7 @@
       right: 12px;
       bottom: 5px;
       font: 11px/1.4 Consolas, monospace;
-      color: #4d5162;
+      color: #565f89;
       user-select: none;
       z-index: 50;
       pointer-events: none;
@@ -268,8 +268,8 @@
       // （实测全黑）。开磨砂时叠加减半以上，"透"主要由系统 tint 与滑块共同决定。
       const eff = blur ? a * 0.45 : a;
       // 整串颜色由 JS 拼好再注入（CSS 变量拼 rgba 在 WebView2 上不生效）
-      document.documentElement.style.setProperty('--bg-color', `rgba(26,27,32,${eff})`);
-      document.documentElement.style.setProperty('--tb-color', `rgba(22,23,28,${Math.min(1, eff + 0.05)})`);
+      document.documentElement.style.setProperty('--bg-color', `rgba(26,27,38,${eff})`);
+      document.documentElement.style.setProperty('--tb-color', `rgba(21,22,35,${Math.min(1, eff + 0.05)})`);
       for (const [, p] of panes) p.term.options.fontSize = fs;
       invoke('win_set_blur', { enabled: blur }).catch((e) => {
         const s = $('status');
@@ -327,9 +327,27 @@
         allowTransparency: true, // 让 body 的 rgba 背景透出来
         theme: {
           background: '#00000000', // 背景交给 body（跟随不透明度设置）
-          foreground: '#c9ccd6',
-          cursor: '#c9ccd6',
-          selectionBackground: '#3a3f52',
+          foreground: '#a9b1d6',
+          cursor: '#c0caf5',
+          cursorAccent: '#1a1b26',
+          selectionBackground: '#33467c',
+          // Tokyo Night ANSI 16 色：PowerShell 彩色输出/dir/PSReadLine 高亮的观感来源
+          black: '#32344a',
+          red: '#f7768e',
+          green: '#9ece6a',
+          yellow: '#e0af68',
+          blue: '#7aa2f7',
+          magenta: '#bb9af7',
+          cyan: '#7dcfff',
+          white: '#a9b1d6',
+          brightBlack: '#444b6a',
+          brightRed: '#ff7a93',
+          brightGreen: '#b9f27c',
+          brightYellow: '#ff9e64',
+          brightBlue: '#7da6ff',
+          brightMagenta: '#bb9af7',
+          brightCyan: '#0db9d7',
+          brightWhite: '#acb0d0',
         },
         // Windows 默认 shell 是 PowerShell，让 xterm 按本地约定处理
         windowsMode: navigator.platform.includes('Win'),
