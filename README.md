@@ -3,7 +3,7 @@
 Windows 原生多标签分屏终端。**Tauri 2 + ConPTY + xterm.js**，单个 exe、无 Electron、无捆绑 Node、无 CDN。
 
 启动即用：中文/IME、任意 TUI 程序（vim/htop 类）。
-AI 原生是规划中的灵魂功能（Ctrl+K 自然语言 → 命令 → 执行，大脑为 [newma](../newma-cli)），当前版本先做一个诚实、好用的纯终端。
+一个诚实、好用的纯终端——没有 AI 功能，没有花活。
 
 ## 功能
 
