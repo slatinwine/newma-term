@@ -1,0 +1,17 @@
+{
+  "name": "newma-term",
+  "version": "0.1.0",
+  "private": true,
+  "description": "newma 终端：Tauri + ConPTY + xterm.js，AI 原生终端（大脑：newma-cli）",
+  "scripts": {
+    "tauri": "tauri",
+    "vendor": "node scripts/sync-vendor.mjs",
+    "dev": "tauri dev",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "@xterm/xterm": "^5.5.0",
+    "@xterm/addon-fit": "^0.10.0"
+  }
+}

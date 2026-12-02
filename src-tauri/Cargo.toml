@@ -1,0 +1,17 @@
+[package]
+name = "newma-term"
+version = "0.1.0"
+description = "newma 终端（Tauri + ConPTY + xterm.js）"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "=2.7.4", features = [] }
+
+[dependencies]
+tauri = { version = "=2.12.5", features = [] }
+portable-pty = "0.8"
+base64 = "0.22"
+
+[profile.release]
+strip = true
+lto = true

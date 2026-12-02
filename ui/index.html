@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>newma-term</title>
+  <link rel="stylesheet" href="vendor/xterm.css">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { height: 100%; background: #1a1b20; overflow: hidden; }
+    #term { height: 100%; padding: 6px 4px 0 8px; }
+    #status {
+      position: fixed; right: 10px; bottom: 6px;
+      font: 12px/1.4 Consolas, monospace; color: #5c6070; user-select: none;
+    }
+    #status.bad { color: #d07060; }
+  </style>
+</head>
+<body>
+  <div id="term"></div>
+  <div id="status">newma-term</div>
+
+  <script src="vendor/xterm.js"></script>
+  <script src="vendor/addon-fit.js"></script>
+  <script>
+    // withGlobalTauri：无需前端构建链，直接用注入的 __TAURI__
+    const { invoke } = window.__TAURI__.core;
+    const { listen } = window.__TAURI__.event;
+
+    const term = new Terminal({
+      fontFamily: 'Cascadia Mono, Consolas, "Microsoft YaHei Mono", monospace',
+      fontSize: 13,
+      cursorBlink: true,
+      theme: {
+        background: '#1a1b20',
+        foreground: '#c9ccd6',
+        cursor: '#c9ccd6',
+        selectionBackground: '#3a3f52',
+      },
+      // Windows 默认 shell 是 PowerShell，让 xterm 按本地约定处理
+      windowsMode: navigator.platform.includes('Win'),
+    });
+    const fit = new FitAddon.FitAddon();
+    term.loadAddon(fit);
+    term.open(document.getElementById('term'));
+
+    // 流式 UTF-8 解码：跨 chunk 的中文半字符不乱码
+    const decoder = new TextDecoder('utf-8');
+    const b64ToBytes = (b64) => {
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    };
+
+    listen('pty-output', ({ payload }) => {
+      term.write(decoder.decode(b64ToBytes(payload), { stream: true }));
+    });
+    listen('pty-exit', () => {
+      term.write('\r\n\x1b[90m(shell 已退出)\x1b[0m\r\n');
+      const s = document.getElementById('status');
+      s.textContent = 'shell 已退出'; s.classList.add('bad');
+    });
+
+    term.onData((data) => invoke('pty_write', { data }));
+
+    function fitAndResize() {
+      fit.fit();
+      invoke('pty_resize', { cols: term.cols, rows: term.rows }).catch(() => {});
+    }
+    window.addEventListener('resize', fitAndResize);
+    // 字体加载完成后宽度会变，再校一次
+    document.fonts?.ready.then(fitAndResize);
+
+    fitAndResize();
+    term.focus();
+    document.getElementById('status').textContent = `newma-term · ${term.cols}×${term.rows}`;
+  </script>
+</body>
+</html>
