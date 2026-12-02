@@ -264,9 +264,12 @@
       const blur = $('acrylic').checked;
       $('alpha-val').textContent = $('alpha').value + '%';
       $('font-val').textContent = fs;
+      // 磨砂时 DWM 已垫一层系统深色 tint，body 若再全浓度叠加会把透出压死
+      // （实测全黑）。开磨砂时叠加减半以上，"透"主要由系统 tint 与滑块共同决定。
+      const eff = blur ? a * 0.45 : a;
       // 整串颜色由 JS 拼好再注入（CSS 变量拼 rgba 在 WebView2 上不生效）
-      document.documentElement.style.setProperty('--bg-color', `rgba(26,27,32,${a})`);
-      document.documentElement.style.setProperty('--tb-color', `rgba(22,23,28,${Math.min(1, a + 0.05)})`);
+      document.documentElement.style.setProperty('--bg-color', `rgba(26,27,32,${eff})`);
+      document.documentElement.style.setProperty('--tb-color', `rgba(22,23,28,${Math.min(1, eff + 0.05)})`);
       for (const [, p] of panes) p.term.options.fontSize = fs;
       invoke('win_set_blur', { enabled: blur }).catch((e) => {
         const s = $('status');
