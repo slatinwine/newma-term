@@ -7,13 +7,12 @@
   <link rel="stylesheet" href="vendor/xterm.css">
   <style>
     :root {
-      --bg: 26, 27, 32;            /* rgb 三元组，alpha 独立控制 */
-      --alpha: 1;
+      --bg: 26, 27, 32;
       --fg: #c9ccd6;
-      --muted: #5c6070;
-      --border: #262833;
-      --tab-active: #2c2e3a;
-      --tab-hover: #23252f;
+      --muted: #6b7080;
+      --border: #2a2c38;
+      --tab-active: #333647;
+      --tab-hover: #292c39;
       --titlebar-h: 36px;
     }
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -23,19 +22,27 @@
       background: var(--bg-color, #1a1b20);
       color: var(--fg);
       overflow: hidden;
-      font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+      font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
       display: flex;
       flex-direction: column;
     }
+    button {
+      background: none;
+      border: none;
+      color: inherit;
+      font: inherit;
+      padding: 0;
+      cursor: default;
+    }
 
-    /* ---------- 自绘标题栏 = 标签栏（Ghostty 式融合） ---------- */
+    /* ---------- 标题栏 = 标签栏（融合式，空白处可拖动窗口） ---------- */
     #titlebar {
       height: var(--titlebar-h);
       flex: none;
       display: flex;
       align-items: center;
-      gap: 4px;
-      padding: 0 0 0 6px;
+      gap: 2px;
+      padding-left: 8px;
       border-bottom: 1px solid var(--border);
       background: var(--tb-color, rgba(22, 23, 28, 0.96));
       user-select: none;
@@ -44,33 +51,38 @@
       display: flex;
       align-items: center;
       gap: 4px;
-      overflow: hidden;
       min-width: 0;
+      overflow-x: auto;
+      scrollbar-width: none;
     }
+    #tabs::-webkit-scrollbar { display: none; }
     .tab {
       display: flex;
       align-items: center;
-      gap: 8px;
-      height: 28px;
+      gap: 6px;
+      height: 26px;
       padding: 0 6px 0 12px;
-      border-radius: 7px;
+      border-radius: 6px;
       font-size: 12px;
       color: var(--muted);
-      cursor: default;
       white-space: nowrap;
-      max-width: 200px;
+      max-width: 190px;
+      flex: none;
+      transition: background .12s ease, color .12s ease;
     }
     .tab:hover { background: var(--tab-hover); }
     .tab.active { background: var(--tab-active); color: var(--fg); }
     .tab .t-title { overflow: hidden; text-overflow: ellipsis; }
     .tab .t-close {
-      width: 18px; height: 18px;
+      width: 17px; height: 17px;
+      flex: none;
       display: flex; align-items: center; justify-content: center;
       border-radius: 4px;
-      font-size: 11px;
       color: var(--muted);
+      visibility: hidden;
     }
-    .tab .t-close:hover { background: #3a2028; color: #e8798a; }
+    .tab:hover .t-close, .tab.active .t-close { visibility: visible; }
+    .tab .t-close:hover { background: rgba(255, 255, 255, 0.10); color: #e8798a; }
 
     .tbtn {
       width: 26px; height: 26px;
@@ -78,36 +90,40 @@
       display: flex; align-items: center; justify-content: center;
       border-radius: 6px;
       color: var(--muted);
-      font-size: 14px;
-      cursor: default;
+      transition: background .12s ease, color .12s ease;
     }
     .tbtn:hover { background: var(--tab-hover); color: var(--fg); }
-    #tb-spacer { flex: 1; }
+    #tb-spacer { flex: 1; min-width: 8px; }
 
-    /* 窗口控制按钮（右上一组，贴合标题栏） */
-    #winbtns { display: flex; height: 100%; }
-    #winbtns .wbtn {
-      width: 44px; height: 100%;
+    /* 窗口控制：Win11 规格的 46px 宽、贴边无圆角、细线图标 */
+    #winbtns { display: flex; height: 100%; margin-left: 2px; }
+    .wbtn {
+      width: 46px; height: 100%;
       display: flex; align-items: center; justify-content: center;
-      color: var(--muted);
-      font-size: 11px;
-      cursor: default;
+      color: #9298ab;
+      transition: background .1s ease, color .1s ease;
     }
-    #winbtns .wbtn:hover { background: var(--tab-hover); color: var(--fg); }
-    #winbtns #w-close:hover { background: #c42b1c; color: #fff; }
+    .wbtn:hover { background: rgba(255, 255, 255, 0.07); color: #d6d9e2; }
+    .wbtn:active { background: rgba(255, 255, 255, 0.04); }
+    #w-close:hover { background: #c42b1c; color: #fff; }
+    #w-close:active { background: #b02a1d; color: #fff; }
 
     /* ---------- 主区：分屏树 ---------- */
     #main { flex: 1; min-height: 0; display: flex; }
     .split { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; }
     .split.row { flex-direction: row; }
     .split.col { flex-direction: column; }
-    .split.row > :not(:first-child) { border-left: 1px solid var(--border); }
-    .split.col > :not(:first-child) { border-top: 1px solid var(--border); }
+    .divider { flex: none; z-index: 5; background: var(--border); transition: background .12s ease; }
+    .divider:hover, body.resizing .divider.dragging { background: #4a5170; }
+    .split.row > .divider { width: 4px; cursor: col-resize; }
+    .split.col > .divider { height: 4px; cursor: row-resize; }
+    body.resizing { user-select: none; }
+    body.resizing .pane { pointer-events: none; }
     .pane {
       flex: 1 1 0;
       min-width: 0;
       min-height: 0;
-      padding: 4px 4px 0 8px;
+      padding: 6px 8px 4px 10px;
       position: relative;
     }
     .pane .xterm { height: 100%; }
@@ -115,47 +131,58 @@
     /* ---------- 设置面板 ---------- */
     #settings {
       position: fixed;
-      top: calc(var(--titlebar-h) + 4px);
-      right: 8px;
-      width: 300px;
-      background: rgba(30, 32, 40, 0.97);
+      top: calc(var(--titlebar-h) + 6px);
+      right: 10px;
+      width: 292px;
+      background: rgba(30, 32, 41, 0.98);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 14px 16px;
+      border-radius: 12px;
+      padding: 14px 16px 12px;
       z-index: 100;
-      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5);
       font-size: 13px;
+    }
+    #settings h3 {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      letter-spacing: .4px;
+      margin-bottom: 4px;
     }
     #settings .row {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin: 10px 0 4px;
+      margin: 12px 0 5px;
     }
-    #settings label { display: flex; align-items: center; gap: 6px; }
-    #settings input[type="range"] { width: 100%; accent-color: #6f7bb8; }
+    #settings .row .val { color: var(--fg); font-variant-numeric: tabular-nums; }
+    #settings label { display: flex; align-items: center; gap: 8px; }
+    #settings input[type="range"] { width: 100%; accent-color: #7c88c9; height: 18px; }
+    #settings input[type="checkbox"] { accent-color: #7c88c9; }
     #settings .hint {
-      margin-top: 12px;
-      padding-top: 10px;
+      margin-top: 14px;
+      padding-top: 11px;
       border-top: 1px solid var(--border);
       color: var(--muted);
       font-size: 11px;
-      line-height: 1.8;
+      line-height: 2;
     }
     #settings kbd {
-      background: #2a2c38;
-      border-radius: 3px;
-      padding: 0 4px;
+      background: #2b2d3a;
+      border: 1px solid #383b4a;
+      border-radius: 4px;
+      padding: 0 5px;
       font-family: Consolas, monospace;
       font-size: 10px;
+      color: #aeb2c2;
     }
 
     #status {
       position: fixed;
-      right: 10px;
-      bottom: 6px;
-      font: 12px/1.4 Consolas, monospace;
-      color: var(--muted);
+      right: 12px;
+      bottom: 5px;
+      font: 11px/1.4 Consolas, monospace;
+      color: #4d5162;
       user-select: none;
       z-index: 50;
       pointer-events: none;
@@ -166,29 +193,40 @@
 <body>
   <div id="titlebar" data-tauri-drag-region>
     <div id="tabs"></div>
-    <button class="tbtn" id="newtab" title="新标签 (Ctrl+Shift+T)">＋</button>
+    <button class="tbtn" id="newtab" title="新标签 (Ctrl+Shift+T)">
+      <svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" stroke-width="1.1"><path d="M5.5 0v11M0 5.5h11"/></svg>
+    </button>
     <div id="tb-spacer" data-tauri-drag-region></div>
-    <button class="tbtn" id="gear" title="设置 (Ctrl+,)">⚙</button>
+    <button class="tbtn" id="gear" title="设置 (Ctrl+,)">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M1 4.2h12M1 9.8h12"/><circle cx="9.4" cy="4.2" r="1.7" fill="currentColor" stroke="none"/><circle cx="4.6" cy="9.8" r="1.7" fill="currentColor" stroke="none"/></svg>
+    </button>
     <div id="winbtns">
-      <button class="wbtn" id="w-min" title="最小化">—</button>
-      <button class="wbtn" id="w-max" title="最大化">▢</button>
-      <button class="wbtn" id="w-close" title="关闭">✕</button>
+      <button class="wbtn" id="w-min" title="最小化">
+        <svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1"><path d="M0 5h10"/></svg>
+      </button>
+      <button class="wbtn" id="w-max" title="最大化">
+        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1"><rect x=".5" y=".5" width="9" height="9"/></svg>
+      </button>
+      <button class="wbtn" id="w-close" title="关闭">
+        <svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1"><path d="M0 0l10 10M10 0L0 10"/></svg>
+      </button>
     </div>
   </div>
 
   <div id="main"></div>
 
   <div id="settings" hidden>
-    <div class="row"><label>背景不透明度</label><span id="alpha-val">100%</span></div>
+    <h3>设置</h3>
+    <div class="row"><label for="alpha">背景不透明度</label><span class="val" id="alpha-val">100%</span></div>
     <input type="range" id="alpha" min="40" max="100" step="5" value="100">
-    <div class="row"><label><input type="checkbox" id="acrylic"> 亚克力模糊（需 Win11）</label></div>
-    <div class="row"><label>字号</label><span id="font-val">13</span></div>
+    <div class="row"><label for="acrylic"><input type="checkbox" id="acrylic"> 亚克力模糊</label></div>
+    <div class="row"><label for="fontsize">字号</label><span class="val" id="font-val">13</span></div>
     <input type="range" id="fontsize" min="11" max="20" step="1" value="13">
     <div class="hint">
       <kbd>Ctrl+Shift+T</kbd> 新标签　<kbd>Ctrl+Shift+W</kbd> 关窗格<br>
       <kbd>Ctrl+Shift+E</kbd> 向右分屏　<kbd>Ctrl+Shift+O</kbd> 向下分屏<br>
       <kbd>Ctrl+Shift+方向</kbd> 切窗格　<kbd>Ctrl+Tab</kbd> 切标签<br>
-      <kbd>Ctrl+,</kbd> 设置
+      <kbd>Ctrl+,</kbd> 设置　<kbd>Esc</kbd> 关闭面板
     </div>
   </div>
 
@@ -202,6 +240,7 @@
     const { listen } = window.__TAURI__.event;
 
     const $ = (id) => document.getElementById(id);
+    const DEBUG = new URLSearchParams(location.search).get('debug') === '1';
 
     // ================= 状态 =================
     // tab: {uid, tree, activePaneId, el, titleEl}
@@ -240,7 +279,7 @@
     if (saved.alpha) $('alpha').value = Math.round(saved.alpha * 100);
     if (saved.font) $('fontsize').value = saved.font;
     if (saved.blur) $('acrylic').checked = true;
-    // URL 参数后门（自动化验证用）：index.html?alpha=75&blur=1&font=15
+    // URL 参数后门（自动化验证用）：index.html?alpha=75&blur=1&font=15&debug=1
     {
       const qp = new URLSearchParams(location.search);
       if (qp.get('alpha')) $('alpha').value = qp.get('alpha');
@@ -294,6 +333,15 @@
       };
     }
 
+    function syncSize(pane) {
+      if (!pane.div.isConnected || pane.div.clientWidth < 40 || pane.div.clientHeight < 40) return;
+      try { pane.fit.fit(); } catch { return; }
+      if (pane.cols === pane.term.cols && pane.rows === pane.term.rows) return;
+      pane.cols = pane.term.cols;
+      pane.rows = pane.term.rows;
+      if (pane.id != null) invoke('pty_resize', { id: pane.id, cols: pane.term.cols, rows: pane.term.rows }).catch(() => {});
+    }
+
     function createPane(tab) {
       const uid = ++seq.pane;
       const div = document.createElement('div');
@@ -342,15 +390,6 @@
       return { type: 'pane', uid };
     }
 
-    function syncSize(pane) {
-      if (!pane.div.isConnected || pane.div.clientWidth < 40 || pane.div.clientHeight < 40) return;
-      try { pane.fit.fit(); } catch { return; }
-      if (pane.cols === pane.term.cols && pane.rows === pane.term.rows) return;
-      pane.cols = pane.term.cols;
-      pane.rows = pane.term.rows;
-      if (pane.id != null) invoke('pty_resize', { id: pane.id, cols: pane.term.cols, rows: pane.term.rows }).catch(() => {});
-    }
-
     function disposePane(pane) {
       if (pane.id != null) invoke('pty_kill', { id: pane.id }).catch(() => {});
       pane.ro.disconnect();
@@ -366,9 +405,19 @@
       else tree.children.forEach((c) => treePanes(c, out));
       return out;
     }
+    // 子树内 pane 的手调比例全部复位（结构变化后旧百分比必然失真）
+    function clearFlex(tree) {
+      for (const uid of treePanes(tree)) {
+        const p = panes.get(uid);
+        if (p) p.div.style.flex = '';
+      }
+    }
     function splitAt(tree, uid, dir, newLeaf) {
       if (tree.type === 'pane') {
-        if (tree.uid === uid) return { type: 'split', dir, children: [tree, newLeaf] };
+        if (tree.uid === uid) {
+          clearFlex(tree); // 新 split 一分为二，从均分开始
+          return { type: 'split', dir, children: [tree, newLeaf] };
+        }
         return tree;
       }
       return { type: 'split', dir: tree.dir, children: tree.children.map((c) => splitAt(c, uid, dir, newLeaf)) };
@@ -377,22 +426,59 @@
       if (tree.type === 'pane') return tree.uid === uid ? null : tree;
       const children = tree.children.map((c) => removeAt(c, uid)).filter(Boolean);
       if (children.length === 0) return null;
-      if (children.length === 1) return children[0]; // 单子 split 收缩
+      if (children.length === 1) {
+        clearFlex(children[0]); // 顶替父 split 后旧百分比会让它只占一半
+        return children[0];
+      }
       return { type: 'split', dir: tree.dir, children };
+    }
+
+    // ================= 分隔条（可拖拽调比例） =================
+    function makeDivider(splitEl, dir) {
+      const d = document.createElement('div');
+      d.className = 'divider';
+      d.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        const kids = [...splitEl.children].filter((c) => !c.classList.contains('divider'));
+        if (kids.length < 2) return;
+        const [a, b] = kids;
+        const rect = splitEl.getBoundingClientRect();
+        const total = dir === 'row' ? rect.width : rect.height;
+        d.classList.add('dragging');
+        const onMove = (ev) => {
+          let pct = dir === 'row'
+            ? (ev.clientX - rect.left) / total
+            : (ev.clientY - rect.top) / total;
+          pct = Math.max(0.15, Math.min(0.85, pct));
+          a.style.flex = `0 0 ${(pct * 100).toFixed(2)}%`;
+          b.style.flex = `0 0 ${((1 - pct) * 100).toFixed(2)}%`;
+        };
+        const onUp = () => {
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+          d.classList.remove('dragging');
+          document.body.classList.remove('resizing');
+        };
+        document.body.classList.add('resizing');
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+      });
+      return d;
     }
 
     function renderTree(node, container) {
       if (node.type === 'pane') {
         const p = panes.get(node.uid);
-        if (p) {
-          p.div.classList.toggle('active-pane', node.uid === activeTab.activePaneId);
-          container.appendChild(p.div);
-        }
+        if (p) container.appendChild(p.div);
         return;
       }
       const d = document.createElement('div');
       d.className = 'split ' + node.dir;
-      node.children.forEach((c) => renderTree(c, d));
+      node.children.forEach((c, i) => {
+        if (i > 0) d.appendChild(makeDivider(d, node.dir));
+        renderTree(c, d);
+      });
       container.appendChild(d);
     }
     function renderTab() {
@@ -427,8 +513,8 @@
         title.textContent = t.title;
         const close = document.createElement('span');
         close.className = 't-close';
-        close.textContent = '✕';
         close.title = '关闭标签';
+        close.innerHTML = '<svg width="9" height="9" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.2"><path d="M0 0l10 10M10 0L0 10"/></svg>';
         close.addEventListener('click', (e) => { e.stopPropagation(); closeTab(t); });
         el.appendChild(title);
         el.appendChild(close);
@@ -463,9 +549,6 @@
     function setActivePane(uid) {
       if (!activeTab) return;
       activeTab.activePaneId = uid;
-      for (const [u, p] of panes) {
-        p.div.classList.toggle('active-pane', u === uid);
-      }
       const p = panes.get(uid);
       if (p) {
         p.term.focus();
@@ -477,10 +560,11 @@
       const s = $('status');
       const p = activeTab && panes.get(activeTab.activePaneId);
       if (!p) { s.textContent = 'newma-term'; return; }
-      const n = treePanes(activeTab.tree).length;
-      s.classList.remove('bad');
       if (p.exited) { s.textContent = 'shell 已退出'; s.classList.add('bad'); return; }
-      s.textContent = `T${tabs.length}P${n} · ${p.term.cols}×${p.term.rows}`;
+      s.classList.remove('bad');
+      const n = treePanes(activeTab.tree).length;
+      const dbg = DEBUG ? `T${tabs.length}P${n} · ` : (n > 1 ? `${n} 窗格 · ` : '');
+      s.textContent = dbg + `${p.term.cols}×${p.term.rows}`;
     }
 
     // ================= 分屏/导航 =================
@@ -513,9 +597,8 @@
       if (!cur) return;
       const r = cur.div.getBoundingClientRect();
       const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-      const mine = new Set(treePanes(activeTab.tree));
       let best = null, bestD = Infinity;
-      for (const uid of mine) {
+      for (const uid of treePanes(activeTab.tree)) {
         if (uid === activeTab.activePaneId) continue;
         const p = panes.get(uid);
         if (!p || !p.div.isConnected) continue;
@@ -549,6 +632,7 @@
     }
 
     window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !$('settings').hidden) { toggleSettings(false); return; }
       if (!isOurShortcut(e)) return;
       e.preventDefault();
       const k = (e.key || '').toLowerCase();
