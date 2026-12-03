@@ -217,9 +217,9 @@
 
   <div id="settings" hidden>
     <h3>设置</h3>
-    <div class="row"><label for="alpha">背景不透明度</label><span class="val" id="alpha-val">100%</span></div>
-    <input type="range" id="alpha" min="40" max="100" step="5" value="100">
-    <div class="row"><label for="acrylic"><input type="checkbox" id="acrylic"> 亚克力模糊</label></div>
+    <div class="row"><label for="alpha">背景不透明度</label><span class="val" id="alpha-val">85%</span></div>
+    <input type="range" id="alpha" min="40" max="100" step="5" value="85">
+    <div class="row"><label for="acrylic"><input type="checkbox" id="acrylic" checked> 亚克力模糊</label></div>
     <div class="row"><label for="fontsize">字号</label><span class="val" id="font-val">13</span></div>
     <input type="range" id="fontsize" min="11" max="20" step="1" value="13">
     <div class="hint">
@@ -281,7 +281,8 @@
     const saved = loadSettings();
     if (saved.alpha) $('alpha').value = Math.round(saved.alpha * 100);
     if (saved.font) $('fontsize').value = saved.font;
-    if (saved.blur) $('acrylic').checked = true;
+    // 默认开磨砂；用户显式关过（false）要能盖过 HTML 默认勾选
+    if (saved.blur !== undefined) $('acrylic').checked = saved.blur;
     // URL 参数后门（自动化验证用）：index.html?alpha=75&blur=1&font=15&debug=1
     {
       const qp = new URLSearchParams(location.search);
