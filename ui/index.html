@@ -350,8 +350,10 @@
           brightCyan: '#0db9d7',
           brightWhite: '#acb0d0',
         },
-        // Windows 默认 shell 是 PowerShell，让 xterm 按本地约定处理
-        windowsMode: navigator.platform.includes('Win'),
+        // ConPTY 适配：windowsMode 是 winpty 时代的换行启发式，会无条件注入假换行，
+        // 配现代 ConPTY（≥build 21376 已修复延迟换行）反而造成残影/清屏不及时。
+        // windowsPty 让 xterm 按真实系统版本决定是否补偿（见 boot() 探测）。
+        windowsPty: window.PTY_INFO,
       };
     }
 
@@ -699,7 +701,21 @@
 
     // ================= 启动 =================
     applySettings(false);
-    newTab();
+    // 先探测系统再开第一个标签：ConPTY 换行修正阈值 21376 只随 Win11（build≥22000）发放，
+    // UA-CH platformVersion 13+ = Win11 / 1~12 = Win10，映射足够精确；探测失败按 Win10 保守补偿
+    (async () => {
+      let buildNumber = 0;
+      try {
+        if (navigator.userAgentData?.getHighEntropyValues) {
+          const { platformVersion } = await navigator.userAgentData.getHighEntropyValues(['platformVersion']);
+          if (parseInt(platformVersion, 10) >= 13) buildNumber = 22000;
+        }
+      } catch {}
+      window.PTY_INFO = navigator.platform.includes('Win')
+        ? { backend: 'conpty', buildNumber }
+        : undefined;
+      newTab();
+    })();
   </script>
 </body>
 </html>

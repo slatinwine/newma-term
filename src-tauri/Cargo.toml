@@ -1,6 +1,6 @@
 [package]
 name = "newma-term"
-version = "0.1.1"
+version = "0.1.2"
 description = "Windows 原生多标签分屏终端（Tauri + ConPTY + xterm.js）"
 edition = "2021"
 
