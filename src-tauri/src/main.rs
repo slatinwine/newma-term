@@ -286,15 +286,17 @@ fn win_set_blur(app: AppHandle, enabled: bool) -> Result<(), InvokeError> {
     {
         use window_vibrancy::{NSVisualEffectMaterial, NSVisualEffectState};
         log(&format!("win_set_blur(mac): enabled={enabled}"));
-        let r = if enabled {
+        // apply 返回 Result<()>，clear 返回 Result<bool>（是否清到效果），统一映射成 ()
+        let r: Result<(), window_vibrancy::Error> = if enabled {
             window_vibrancy::apply_vibrancy(
                 &w,
                 NSVisualEffectMaterial::UnderWindowBackground,
                 None,
                 Some(NSVisualEffectState::Active),
             )
+            .map(|_| ())
         } else {
-            window_vibrancy::clear_vibrancy(&w)
+            window_vibrancy::clear_vibrancy(&w).map(|_| ())
         };
         if let Err(e) = r {
             log(&format!("vibrancy 失败: {e}"));
