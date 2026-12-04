@@ -2,32 +2,40 @@
 
 ![newma-term](docs/screenshot.png)
 
-Windows 原生多标签分屏终端。**Tauri 2 + ConPTY + xterm.js**，单个 exe、无 Electron、无捆绑 Node、无 CDN。
+跨平台多标签分屏终端（Windows / macOS / Linux）。**Tauri 2 + portable-pty + xterm.js**，单二进制、无 Electron、无捆绑 Node、无 CDN。
 
 启动即用：中文/IME、任意 TUI 程序（vim/htop 类）。
 一个诚实、好用的纯终端——没有 AI 功能，没有花活。
 
 ## 安装
 
-从 [Releases](https://github.com/LJ001/newma-term/releases) 下载 zip，解压后双击 `newma-term.exe`——
-绿色免安装，单文件 8.5MB，配置与 WebView 数据都在 exe 旁边，删目录即卸载。
+从 [Releases](https://github.com/LJ001/newma-term/releases) 下载对应平台包：
 
-要求 Windows 10 1809+ / Windows 11（需 [WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)，Win11 自带）。
-新编译的未签名 exe 可能被杀软误报，自行放行即可。
+- **Windows**：zip 解压双击 `newma-term.exe`——绿色免安装，单文件 8.5MB，
+  配置与 WebView 数据都在 exe 旁边，删目录即卸载。需 Win10 1809+ /
+  Win11（[WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)，Win11 自带）。
+- **macOS**：`.dmg`（Apple Silicon 与 Intel 双包）。首次打开若提示未验证开发者，
+  右键 → 打开，或在 系统设置 → 隐私与安全性 里放行。
+- **Linux**：`.AppImage`（chmod +x 后直接跑）或 `.deb`。需要 WebKitGTK 4.1
+  （主流发行版自带或一条命令装）。
+
+未签名二进制可能被杀软误报，自行放行即可。**macOS / Linux 包由 CI 构建，
+暂未经实机逐一验证，遇到问题请提 issue。**
 
 ## 使用
 
-- 双击打开，默认起一个 PowerShell 标签（装了 pwsh 则自动优先）
-- `Ctrl+,` 打开设置：不透明度 / 磨砂 / 字号
+- 打开后默认起一个 shell 标签：Windows 用 PowerShell（装了 pwsh 自动优先），
+  macOS/Linux 用 `$SHELL`（默认 zsh / bash）
+- `Ctrl+,` 打开设置：不透明度 / 磨砂 / 字号（**macOS 上 Ctrl 均可换成 ⌘**）
 - 快捷键见下表；分屏后拖中间的分割条可调比例
 
 ## 功能
 
 - **多标签**：增删/切换，shell 标题自动同步到标签
 - **递归分屏**：向右/向下无限分割，分隔条可拖拽调比例（15%–85%），单子节点自动收缩
-- **半透明 + 磨砂**：背景不透明度 40%–100% 可调，可开亚克力毛玻璃（未公开
-  `ACCENT_ENABLE_ACRYLICBLURBEHIND` API，Windows Terminal 同款实时透出模糊），
-  设置即时生效并持久化
+- **半透明 + 磨砂**：背景不透明度 40%–100% 可调，可开毛玻璃——Windows 走未公开
+  `ACCENT_ENABLE_ACRYLICBLURBEHIND` API（Windows Terminal 同款实时透出模糊），
+  macOS 走原生 `NSVisualEffectView`，Linux 无统一系统磨砂（仅透明），设置即时生效并持久化
 - **融合式标题栏**：标签栏即标题栏（无系统边框），空白处拖动窗口
 - **每窗格独立 ConPTY**：关窗格即杀进程，关窗全杀，不留孤儿 shell
 - 输出流式 UTF-8 解码（跨 chunk 中文半字符不乱码）
@@ -44,13 +52,16 @@ Windows 原生多标签分屏终端。**Tauri 2 + ConPTY + xterm.js**，单个 e
 
 ## 从源码构建
 
-前置：Rust（MSVC toolchain）、Node.js（仅用于同步 vendor 文件）。
+前置：Rust stable、Node.js（仅用于同步 vendor 文件）。
 
 ```
 npm install
 npm run vendor            # 拷 xterm.js 到 ui/vendor/（离线，不引 CDN）
-scripts\check-msvc.cmd build   # 必须！避免 Git Bash 的 GNU link.exe 遮蔽 MSVC
+npx tauri build           # 当前平台出包
 ```
+
+Windows 上在本仓库用 Git Bash 开发时，直接 cargo 会被 GNU link.exe 遮蔽 MSVC，
+用 `scripts\check-msvc.cmd build`（内部只是设好 vcvars 再跑 cargo）。
 
 产物：`src-tauri/target/debug/newma-term.exe`（单文件，WebView2 数据目录在 exe 旁）。
 
@@ -69,8 +80,9 @@ ui/vendor/              构建机 npm install 后生成，不入库
 
 ## 已知限制
 
-- Windows only（ConPTY + WebView2）
-- 磨砂走未公开 API（`SetWindowCompositionAttribute`），系统更新理论上可能变化
+- 磨砂：Windows 走未公开 API（`SetWindowCompositionAttribute`，系统更新理论上可能变化）；
+  macOS 原生 vibrancy；**Linux 无系统级磨砂**（透明需要桌面合成器，主流桌面默认开启）
+- macOS / Linux 包由 CI 构建，尚未在实机完整验收
 - 分屏比例不持久化（窗口重开复位均分）
 - 关标签无确认（无会话保持概念，接入 newma 会话后再考虑）
 

@@ -1,8 +1,9 @@
-// newma-term：Windows 原生多标签分屏终端（Tauri + ConPTY + xterm.js）
+// newma-term：多标签分屏终端（Tauri + portable-pty + xterm.js）
 //
-// 独立项目；规划中的 AI 功能（Ctrl+K 自然语言→命令）由 newma-cli 可选提供。
-// 职责划分：Rust 管 PTY 池与窗口效果（输出事件带 pty id 由前端路由，
-// 输入/resize/kill 按 id 寻址），前端 xterm.js 管每个 pane 的渲染/解码。
+// 跨平台：Windows 用 ConPTY、macOS/Linux 用 Unix PTY（portable-pty 抽象统一），
+// 磨砂效果按平台实现（Windows=未公开 accent API，macOS=NSVisualEffectView，
+// Linux=无系统级磨砂，仅透明）。职责划分：Rust 管 PTY 池与窗口效果（输出事件带
+// pty id 由前端路由，输入/resize/kill 按 id 寻址），前端 xterm.js 管渲染/解码。
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -52,15 +53,28 @@ fn log(msg: &str) {
     }
 }
 
-/// 选默认 shell：pwsh 优先，回落 powershell
-fn default_shell() -> &'static str {
-    if let Ok(path) = std::env::var("ProgramFiles") {
-        let pwsh = format!("{path}\\PowerShell\\7\\pwsh.exe");
-        if std::path::Path::new(&pwsh).exists() {
-            return "pwsh.exe";
+/// 选默认 shell：Windows 下 pwsh 优先回落 powershell；Unix 下 $SHELL 回落系统默认
+fn default_shell() -> String {
+    #[cfg(windows)]
+    {
+        if let Ok(path) = std::env::var("ProgramFiles") {
+            let pwsh = format!("{path}\\PowerShell\\7\\pwsh.exe");
+            if std::path::Path::new(&pwsh).exists() {
+                return "pwsh.exe".into();
+            }
         }
+        "powershell.exe".into()
     }
-    "powershell.exe"
+    #[cfg(not(windows))]
+    {
+        std::env::var("SHELL").unwrap_or_else(|_| {
+            if cfg!(target_os = "macos") {
+                "/bin/zsh".into()
+            } else {
+                "/bin/bash".into()
+            }
+        })
+    }
 }
 
 #[tauri::command]
@@ -81,9 +95,10 @@ fn pty_create(
         .map_err(err)?;
 
     let mut cmd = CommandBuilder::new(default_shell());
-    cmd.cwd(cwd.unwrap_or_else(
-        || std::env::var("USERPROFILE").unwrap_or_else(|_| ".".into()),
-    ));
+    let home_key = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    cmd.cwd(cwd.unwrap_or_else(|| {
+        std::env::var(home_key).unwrap_or_else(|_| ".".into())
+    }));
     let child = pair.slave.spawn_command(cmd).map_err(err)?;
     drop(pair.slave); // 关掉 slave 句柄，EOF 语义才正确
 
@@ -192,11 +207,15 @@ fn win_close(app: AppHandle) {
     }
 }
 
-// ---- 磨砂：未公开 accent API 直接作用于主窗口 ----
-// SetWindowCompositionAttribute(ACCENT_ENABLE_ACRYLICBLURBEHIND) = Windows Terminal
-// 同款实时透出模糊。tint=0（纯模糊），"透"的浓度由前端 body rgba 控制。
-// （此前的 DWMBT backdrop 只采壁纸不透窗口；双层垫窗法边缘会露框——均弃用。）
+// ---- 磨砂：按平台实现 ----
+// Windows：未公开 accent API 直接作用于主窗口。SetWindowCompositionAttribute
+//   (ACCENT_ENABLE_ACRYLICBLURBEHIND) = Windows Terminal 同款实时透出模糊。
+//   tint=0（纯模糊），"透"的浓度由前端 body rgba 控制。（此前的 DWMBT backdrop
+//   只采壁纸不透窗口；双层垫窗法边缘会露框——均弃用。）
+// macOS：NSVisualEffectView（window-vibrancy crate），系统原生材质。
+// Linux：无统一系统级磨砂（各合成器私有），仅窗口透明，此命令为 no-op。
 
+#[cfg(windows)]
 #[repr(C)]
 struct AccentPolicy {
     state: u32,
@@ -205,6 +224,7 @@ struct AccentPolicy {
     animation: u32,
 }
 
+#[cfg(windows)]
 #[repr(C)]
 struct WinCompAttrData {
     attrib: u32, // 19 = WCA_ACCENT_POLICY
@@ -212,6 +232,7 @@ struct WinCompAttrData {
     size: u32,
 }
 
+#[cfg(windows)]
 #[link(name = "kernel32")]
 extern "system" {
     fn GetModuleHandleA(name: *const u8) -> isize;
@@ -219,8 +240,10 @@ extern "system" {
 }
 
 // SetWindowCompositionAttribute 是未公开 API，不在导入库里，运行时取地址
+#[cfg(windows)]
 type SwcaFn = unsafe extern "system" fn(isize, *const WinCompAttrData) -> i32;
 
+#[cfg(windows)]
 fn set_accent(hwnd: isize, state: u32, color: u32) {
     unsafe {
         let user32 = GetModuleHandleA(b"user32.dll\0".as_ptr());
@@ -245,23 +268,51 @@ fn win_set_blur(app: AppHandle, enabled: bool) -> Result<(), InvokeError> {
     let Some(w) = main_window(&app) else {
         return Ok(());
     };
-    let main = match w.hwnd() {
-        Ok(h) => h.0 as isize,
-        Err(_) => return Ok(()),
-    };
-    log(&format!("win_set_blur: enabled={enabled} main={main:#x}"));
-    if enabled {
-        // 4 = ACCENT_ENABLE_ACRYLICBLURBEHIND，tint 全透（浓度交给前端）
-        set_accent(main, 4, 0);
-    } else {
-        set_accent(main, 1 /* ACCENT_DISABLE */, 0);
+    #[cfg(windows)]
+    {
+        let main = match w.hwnd() {
+            Ok(h) => h.0 as isize,
+            Err(_) => return Ok(()),
+        };
+        log(&format!("win_set_blur: enabled={enabled} main={main:#x}"));
+        if enabled {
+            // 4 = ACCENT_ENABLE_ACRYLICBLURBEHIND，tint 全透（浓度交给前端）
+            set_accent(main, 4, 0);
+        } else {
+            set_accent(main, 1 /* ACCENT_DISABLE */, 0);
+        }
     }
+    #[cfg(target_os = "macos")]
+    {
+        use window_vibrancy::{NSVisualEffectMaterial, NSVisualEffectState};
+        log(&format!("win_set_blur(mac): enabled={enabled}"));
+        let r = if enabled {
+            window_vibrancy::apply_vibrancy(
+                &w,
+                NSVisualEffectMaterial::UnderWindowBackground,
+                None,
+                Some(NSVisualEffectState::Active),
+            )
+        } else {
+            window_vibrancy::clear_vibrancy(&w)
+        };
+        if let Err(e) = r {
+            log(&format!("vibrancy 失败: {e}"));
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = &w;
+        log("win_set_blur(linux): 无系统磨砂，忽略");
+    }
+    let _ = enabled;
     Ok(())
 }
 
 fn main() {
-    // 本机安全软件会拒新编译 exe 写 C 盘用户目录（WebView2 数据目录默认在
+    // Windows：本机安全软件会拒新编译 exe 写 C 盘用户目录（WebView2 数据目录默认在
     // %LOCALAPPDATA%），照 newma-desktop 的做法指到 exe 旁
+    #[cfg(windows)]
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", dir.join("webview-data"));

@@ -226,7 +226,8 @@
       <kbd>Ctrl+Shift+T</kbd> 新标签　<kbd>Ctrl+Shift+W</kbd> 关窗格<br>
       <kbd>Ctrl+Shift+E</kbd> 向右分屏　<kbd>Ctrl+Shift+O</kbd> 向下分屏<br>
       <kbd>Ctrl+Shift+方向</kbd> 切窗格　<kbd>Ctrl+Tab</kbd> 切标签<br>
-      <kbd>Ctrl+,</kbd> 设置　<kbd>Esc</kbd> 关闭面板
+      <kbd>Ctrl+,</kbd> 设置　<kbd>Esc</kbd> 关闭面板<br>
+      macOS 上 Ctrl 均可换成 ⌘
     </div>
   </div>
 
@@ -322,7 +323,7 @@
     // ================= pane 生命周期 =================
     function makeTerminalOptions() {
       return {
-        fontFamily: 'Cascadia Mono, Consolas, "Microsoft YaHei Mono", monospace',
+        fontFamily: 'Cascadia Mono, Menlo, "DejaVu Sans Mono", Consolas, "Microsoft YaHei Mono", monospace',
         fontSize: +$('fontsize').value,
         cursorBlink: true,
         allowTransparency: true, // 让 body 的 rgba 背景透出来
@@ -647,11 +648,13 @@
     }
 
     // ================= 快捷键 =================
+    // 修饰键：Windows/Linux 主用 Ctrl，macOS 习惯 ⌘（metaKey），两者都接受
+    const modOf = (e) => e.ctrlKey || e.metaKey;
     function isOurShortcut(e) {
       const k = (e.key || '').toLowerCase();
-      const cs = e.ctrlKey && e.shiftKey && !e.altKey;
+      const cs = modOf(e) && e.shiftKey && !e.altKey;
       if (cs && ['t', 'w', 'e', 'o', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(k)) return true;
-      if (e.ctrlKey && !e.shiftKey && (k === 'tab' || e.key === ',')) return true;
+      if (modOf(e) && !e.shiftKey && (k === 'tab' || e.key === ',')) return true;
       return false;
     }
 
@@ -660,13 +663,14 @@
       if (!isOurShortcut(e)) return;
       e.preventDefault();
       const k = (e.key || '').toLowerCase();
-      const cs = e.ctrlKey && e.shiftKey;
+      const mod = modOf(e);
+      const cs = mod && e.shiftKey;
       if (cs && k === 't') newTab();
       else if (cs && k === 'w') closeActivePane();
       else if (cs && k === 'e') split('row');
       else if (cs && k === 'o') split('col');
       else if (cs && k.startsWith('arrow')) moveFocus(k.slice(5));
-      else if (e.ctrlKey && k === 'tab') cycleTab(e.shiftKey ? -1 : 1);
+      else if (mod && k === 'tab') cycleTab(e.shiftKey ? -1 : 1);
       else if (e.key === ',') toggleSettings();
     });
 
