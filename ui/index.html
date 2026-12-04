@@ -82,7 +82,7 @@
       visibility: hidden;
     }
     .tab:hover .t-close, .tab.active .t-close { visibility: visible; }
-    .tab .t-close:hover { background: rgba(255, 255, 255, 0.10); color: #f7768e; }
+    .tab .t-close:hover { background: var(--hover-overlay); color: var(--danger, #f7768e); }
 
     .tbtn {
       width: 26px; height: 26px;
@@ -100,11 +100,11 @@
     .wbtn {
       width: 46px; height: 100%;
       display: flex; align-items: center; justify-content: center;
-      color: #9aa5ce;
+      color: var(--muted);
       transition: background .1s ease, color .1s ease;
     }
-    .wbtn:hover { background: rgba(255, 255, 255, 0.07); color: #c0caf5; }
-    .wbtn:active { background: rgba(255, 255, 255, 0.04); }
+    .wbtn:hover { background: var(--hover-overlay); color: var(--fg); }
+    .wbtn:active { background: var(--hover-overlay); }
     #w-close:hover { background: #c42b1c; color: #fff; }
     #w-close:active { background: #b02a1d; color: #fff; }
 
@@ -114,7 +114,7 @@
     .split.row { flex-direction: row; }
     .split.col { flex-direction: column; }
     .divider { flex: none; z-index: 5; background: var(--border); transition: background .12s ease; }
-    .divider:hover, body.resizing .divider.dragging { background: #4169bb; }
+    .divider:hover, body.resizing .divider.dragging { background: var(--accent, #4169bb); }
     .split.row > .divider { width: 4px; cursor: col-resize; }
     .split.col > .divider { height: 4px; cursor: row-resize; }
     body.resizing { user-select: none; }
@@ -134,12 +134,12 @@
       top: calc(var(--titlebar-h) + 6px);
       right: 10px;
       width: 292px;
-      background: rgba(31, 33, 49, 0.98);
+      background: var(--panel, rgba(31, 33, 49, 0.98));
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 14px 16px 12px;
       z-index: 100;
-      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5);
+      box-shadow: var(--shadow, 0 12px 36px rgba(0, 0, 0, 0.5));
       font-size: 13px;
     }
     #settings h3 {
@@ -157,8 +157,8 @@
     }
     #settings .row .val { color: var(--fg); font-variant-numeric: tabular-nums; }
     #settings label { display: flex; align-items: center; gap: 8px; }
-    #settings input[type="range"] { width: 100%; accent-color: #7aa2f7; height: 18px; }
-    #settings input[type="checkbox"] { accent-color: #7aa2f7; }
+    #settings input[type="range"] { width: 100%; accent-color: var(--accent, #7aa2f7); height: 18px; }
+    #settings input[type="checkbox"] { accent-color: var(--accent, #7aa2f7); }
     #settings .hint {
       margin-top: 14px;
       padding-top: 11px;
@@ -168,13 +168,13 @@
       line-height: 2;
     }
     #settings kbd {
-      background: #2a2f45;
-      border: 1px solid #3b4261;
+      background: var(--kbd-bg, #2a2f45);
+      border: 1px solid var(--kbd-border, #3b4261);
       border-radius: 4px;
       padding: 0 5px;
       font-family: Consolas, monospace;
       font-size: 10px;
-      color: #9aa5ce;
+      color: var(--muted);
     }
 
     #settings select {
@@ -191,12 +191,12 @@
       right: 12px;
       bottom: 5px;
       font: 11px/1.4 Consolas, monospace;
-      color: #565f89;
+      color: var(--muted);
       user-select: none;
       z-index: 50;
       pointer-events: none;
     }
-    #status.bad { color: #d07060; }
+    #status.bad { color: var(--danger, #d07060); }
   </style>
 </head>
 <body>
@@ -280,7 +280,7 @@
     const THEMES = {
       dracula: {
         bg: [40, 42, 54], tbBase: [34, 36, 48],
-        css: { fg: '#f8f8f2', muted: '#6272a4', border: '#44475a', 'tab-active': '#44475a', 'tab-hover': '#3d4051' },
+        css: { fg: '#f8f8f2', muted: '#6272a4', border: '#44475a', 'tab-active': '#44475a', 'tab-hover': '#3d4051' , panel: 'rgba(40,42,54,0.98)', accent: '#bd93f9', danger: '#ff5555', kbd: ['#343746','#44475a'], overlay: 'rgba(255,255,255,0.08)', shadow: '0 12px 36px rgba(0,0,0,0.5)', scheme: 'dark'},
         xterm: {
           background: '#00000000', foreground: '#f8f8f2', cursor: '#f8f8f2', cursorAccent: '#282a36',
           selectionBackground: '#44475a',
@@ -292,7 +292,7 @@
       },
       onelight: {
         bg: [250, 250, 250], tbBase: [241, 241, 242],
-        css: { fg: '#383a42', muted: '#8b909e', border: '#e2e2e4', 'tab-active': '#e6e6e9', 'tab-hover': '#dcdce0' },
+        css: { fg: '#383a42', muted: '#8b909e', border: '#e2e2e4', 'tab-active': '#e6e6e9', 'tab-hover': '#dcdce0' , panel: 'rgba(255,255,255,0.98)', accent: '#4078f2', danger: '#e45649', kbd: ['#ececef','#dcdce0'], overlay: 'rgba(0,0,0,0.06)', shadow: '0 12px 36px rgba(0,0,0,0.16)', scheme: 'light'},
         xterm: {
           background: '#00000000', foreground: '#383a42', cursor: '#526fff', cursorAccent: '#ffffff',
           selectionBackground: '#d0dffc',
@@ -304,7 +304,7 @@
       },
       tokyo: {
         bg: [26, 27, 38], tbBase: [21, 22, 35],
-        css: { fg: '#a9b1d6', muted: '#565f89', border: '#292e42', 'tab-active': '#2f334d', 'tab-hover': '#252a3f' },
+        css: { fg: '#a9b1d6', muted: '#565f89', border: '#292e42', 'tab-active': '#2f334d', 'tab-hover': '#252a3f' , panel: 'rgba(31,33,49,0.98)', accent: '#7aa2f7', danger: '#f7768e', kbd: ['#2a2f45','#3b4261'], overlay: 'rgba(255,255,255,0.08)', shadow: '0 12px 36px rgba(0,0,0,0.5)', scheme: 'dark'},
         xterm: {
           background: '#00000000', foreground: '#a9b1d6', cursor: '#c0caf5', cursorAccent: '#1a1b26',
           selectionBackground: '#33467c',
@@ -336,6 +336,15 @@
       rs.setProperty('--bg-color', `rgba(${t.bg.join(',')},${eff})`);
       rs.setProperty('--tb-color', `rgba(${t.tbBase.join(',')},${Math.min(1, eff + 0.05)})`);
       for (const [k, v] of Object.entries(t.css)) rs.setProperty('--' + k, v);
+      // 扩展变量：面板底/强调/危险色/kbd 键帽/hover 遮罩/阴影 + 原生控件配色方案
+      rs.setProperty('--panel', t.panel);
+      rs.setProperty('--accent', t.accent);
+      rs.setProperty('--danger', t.danger);
+      rs.setProperty('--kbd-bg', t.kbd[0]);
+      rs.setProperty('--kbd-border', t.kbd[1]);
+      rs.setProperty('--hover-overlay', t.overlay);
+      rs.setProperty('--shadow', t.shadow);
+      rs.setProperty('color-scheme', t.scheme);
       for (const [, p] of panes) {
         p.term.options.fontSize = fs;
         p.term.options.theme = t.xterm;
