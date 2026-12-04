@@ -1,6 +1,6 @@
 [package]
 name = "newma-term"
-version = "0.2.0"
+version = "0.2.1"
 description = "跨平台多标签分屏终端（Tauri + portable-pty + xterm.js）：Windows/macOS/Linux"
 edition = "2021"
 

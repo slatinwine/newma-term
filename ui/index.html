@@ -177,6 +177,15 @@
       color: #9aa5ce;
     }
 
+    #settings select {
+      color: var(--fg);
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 2px 6px;
+      font: inherit;
+      outline: none;
+    }
     #status {
       position: fixed;
       right: 12px;
@@ -220,6 +229,13 @@
     <div class="row"><label for="alpha">背景不透明度</label><span class="val" id="alpha-val">85%</span></div>
     <input type="range" id="alpha" min="40" max="100" step="5" value="85">
     <div class="row"><label for="acrylic"><input type="checkbox" id="acrylic" checked> 亚克力模糊</label></div>
+    <div class="row"><label for="theme">配色</label>
+      <select id="theme">
+        <option value="dracula" selected>Dracula（暗色）</option>
+        <option value="onelight">One Light（浅色）</option>
+        <option value="tokyo">Tokyo Night（旧）</option>
+      </select>
+    </div>
     <div class="row"><label for="fontsize">字号</label><span class="val" id="font-val">13</span></div>
     <input type="range" id="fontsize" min="11" max="20" step="1" value="13">
     <div class="hint">
@@ -256,6 +272,52 @@
 
     // ================= 设置 =================
     const SET_KEY = 'newma-term-settings';
+
+    // 配色主题：xterm 16 色 + UI（标题栏/标签/设置面板）CSS 变量。
+    // 色值取自 iTerm2-Color-Schemes 权威移植（One Light 的 yellow 换成 Atom 官方
+    // 语法色 #c18401，原 #d2b67c 在浅底上对比度不足）。background 保持全透明
+    // （#00000000），浓度由 body rgba 承担。
+    const THEMES = {
+      dracula: {
+        bg: [40, 42, 54], tbBase: [34, 36, 48],
+        css: { fg: '#f8f8f2', muted: '#6272a4', border: '#44475a', 'tab-active': '#44475a', 'tab-hover': '#3d4051' },
+        xterm: {
+          background: '#00000000', foreground: '#f8f8f2', cursor: '#f8f8f2', cursorAccent: '#282a36',
+          selectionBackground: '#44475a',
+          black: '#21222c', red: '#ff5555', green: '#50fa7b', yellow: '#f1fa8c',
+          blue: '#bd93f9', magenta: '#ff79c6', cyan: '#8be9fd', white: '#f8f8f2',
+          brightBlack: '#6272a4', brightRed: '#ff6e6e', brightGreen: '#69ff94', brightYellow: '#ffffa5',
+          brightBlue: '#d6acff', brightMagenta: '#ff92df', brightCyan: '#a4ffff', brightWhite: '#ffffff',
+        },
+      },
+      onelight: {
+        bg: [250, 250, 250], tbBase: [241, 241, 242],
+        css: { fg: '#383a42', muted: '#8b909e', border: '#e2e2e4', 'tab-active': '#e6e6e9', 'tab-hover': '#dcdce0' },
+        xterm: {
+          background: '#00000000', foreground: '#383a42', cursor: '#526fff', cursorAccent: '#ffffff',
+          selectionBackground: '#d0dffc',
+          black: '#383a42', red: '#e45649', green: '#50a14f', yellow: '#c18401',
+          blue: '#4078f2', magenta: '#a626a4', cyan: '#0184bc', white: '#a0a1a7',
+          brightBlack: '#4f525e', brightRed: '#e06c75', brightGreen: '#3f953a', brightYellow: '#c18401',
+          brightBlue: '#2f5af3', brightMagenta: '#950095', brightCyan: '#00a4db', brightWhite: '#383a42',
+        },
+      },
+      tokyo: {
+        bg: [26, 27, 38], tbBase: [21, 22, 35],
+        css: { fg: '#a9b1d6', muted: '#565f89', border: '#292e42', 'tab-active': '#2f334d', 'tab-hover': '#252a3f' },
+        xterm: {
+          background: '#00000000', foreground: '#a9b1d6', cursor: '#c0caf5', cursorAccent: '#1a1b26',
+          selectionBackground: '#33467c',
+          black: '#32344a', red: '#f7768e', green: '#9ece6a', yellow: '#e0af68',
+          blue: '#7aa2f7', magenta: '#bb9af7', cyan: '#7dcfff', white: '#a9b1d6',
+          brightBlack: '#444b6a', brightRed: '#ff7a93', brightGreen: '#b9f27c', brightYellow: '#ff9e64',
+          brightBlue: '#7da6ff', brightMagenta: '#bb9af7', brightCyan: '#0db9d7', brightWhite: '#acb0d0',
+        },
+      },
+    };
+    function currentTheme() {
+      return THEMES[$('theme').value] || THEMES.dracula;
+    }
     function loadSettings() {
       try { return JSON.parse(localStorage.getItem(SET_KEY)) || {}; } catch { return {}; }
     }
@@ -263,27 +325,34 @@
       const a = +$('alpha').value / 100;
       const fs = +$('fontsize').value;
       const blur = $('acrylic').checked;
+      const t = currentTheme();
       $('alpha-val').textContent = $('alpha').value + '%';
       $('font-val').textContent = fs;
       // 磨砂时 DWM 已垫一层系统深色 tint，body 若再全浓度叠加会把透出压死
       // （实测全黑）。开磨砂时叠加减半以上，"透"主要由系统 tint 与滑块共同决定。
       const eff = blur ? a * 0.45 : a;
       // 整串颜色由 JS 拼好再注入（CSS 变量拼 rgba 在 WebView2 上不生效）
-      document.documentElement.style.setProperty('--bg-color', `rgba(26,27,38,${eff})`);
-      document.documentElement.style.setProperty('--tb-color', `rgba(21,22,35,${Math.min(1, eff + 0.05)})`);
-      for (const [, p] of panes) p.term.options.fontSize = fs;
+      const rs = document.documentElement.style;
+      rs.setProperty('--bg-color', `rgba(${t.bg.join(',')},${eff})`);
+      rs.setProperty('--tb-color', `rgba(${t.tbBase.join(',')},${Math.min(1, eff + 0.05)})`);
+      for (const [k, v] of Object.entries(t.css)) rs.setProperty('--' + k, v);
+      for (const [, p] of panes) {
+        p.term.options.fontSize = fs;
+        p.term.options.theme = t.xterm;
+      }
       invoke('win_set_blur', { enabled: blur }).catch((e) => {
         const s = $('status');
         s.textContent = 'blur失败: ' + e;
         s.classList.add('bad');
       });
-      if (persist) localStorage.setItem(SET_KEY, JSON.stringify({ alpha: a, font: fs, blur }));
+      if (persist) localStorage.setItem(SET_KEY, JSON.stringify({ alpha: a, font: fs, blur, theme: $('theme').value }));
     }
     const saved = loadSettings();
     if (saved.alpha) $('alpha').value = Math.round(saved.alpha * 100);
     if (saved.font) $('fontsize').value = saved.font;
     // 默认开磨砂；用户显式关过（false）要能盖过 HTML 默认勾选
     if (saved.blur !== undefined) $('acrylic').checked = saved.blur;
+    if (saved.theme && THEMES[saved.theme]) $('theme').value = saved.theme;
     // URL 参数后门（自动化验证用）：index.html?alpha=75&blur=1&font=15&debug=1
     {
       const qp = new URLSearchParams(location.search);
@@ -327,30 +396,7 @@
         fontSize: +$('fontsize').value,
         cursorBlink: true,
         allowTransparency: true, // 让 body 的 rgba 背景透出来
-        theme: {
-          background: '#00000000', // 背景交给 body（跟随不透明度设置）
-          foreground: '#a9b1d6',
-          cursor: '#c0caf5',
-          cursorAccent: '#1a1b26',
-          selectionBackground: '#33467c',
-          // Tokyo Night ANSI 16 色：PowerShell 彩色输出/dir/PSReadLine 高亮的观感来源
-          black: '#32344a',
-          red: '#f7768e',
-          green: '#9ece6a',
-          yellow: '#e0af68',
-          blue: '#7aa2f7',
-          magenta: '#bb9af7',
-          cyan: '#7dcfff',
-          white: '#a9b1d6',
-          brightBlack: '#444b6a',
-          brightRed: '#ff7a93',
-          brightGreen: '#b9f27c',
-          brightYellow: '#ff9e64',
-          brightBlue: '#7da6ff',
-          brightMagenta: '#bb9af7',
-          brightCyan: '#0db9d7',
-          brightWhite: '#acb0d0',
-        },
+        theme: currentTheme().xterm, // 配色随设置切换（背景全透明交给 body）
         // ConPTY 适配：windowsMode 是 winpty 时代的换行启发式，会无条件注入假换行，
         // 配现代 ConPTY（≥build 21376 已修复延迟换行）反而造成残影/清屏不及时。
         // windowsPty 让 xterm 按真实系统版本决定是否补偿（见 boot() 探测）。
@@ -688,6 +734,7 @@
     $('alpha').addEventListener('input', () => applySettings(true));
     $('fontsize').addEventListener('input', () => applySettings(true));
     $('acrylic').addEventListener('change', () => applySettings(true));
+    $('theme').addEventListener('change', () => applySettings(true));
 
     // ================= 窗口按钮/杂项 =================
     $('w-min').addEventListener('click', () => invoke('win_min'));

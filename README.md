@@ -32,6 +32,7 @@
 ## 功能
 
 - **多标签**：增删/切换，shell 标题自动同步到标签
+- **配色主题**：Dracula（暗色，默认）/ One Light（浅色）/ Tokyo Night，设置里即时切换并持久化
 - **递归分屏**：向右/向下无限分割，分隔条可拖拽调比例（15%–85%），单子节点自动收缩
 - **半透明 + 磨砂**：背景不透明度 40%–100% 可调，可开毛玻璃——Windows 走未公开
   `ACCENT_ENABLE_ACRYLICBLURBEHIND` API（Windows Terminal 同款实时透出模糊），
