@@ -335,16 +335,14 @@
       const rs = document.documentElement.style;
       rs.setProperty('--bg-color', `rgba(${t.bg.join(',')},${eff})`);
       rs.setProperty('--tb-color', `rgba(${t.tbBase.join(',')},${Math.min(1, eff + 0.05)})`);
-      for (const [k, v] of Object.entries(t.css)) rs.setProperty('--' + k, v);
-      // 扩展变量：面板底/强调/危险色/kbd 键帽/hover 遮罩/阴影 + 原生控件配色方案
-      rs.setProperty('--panel', t.panel);
-      rs.setProperty('--accent', t.accent);
-      rs.setProperty('--danger', t.danger);
-      rs.setProperty('--kbd-bg', t.kbd[0]);
-      rs.setProperty('--kbd-border', t.kbd[1]);
-      rs.setProperty('--hover-overlay', t.overlay);
-      rs.setProperty('--shadow', t.shadow);
-      rs.setProperty('color-scheme', t.scheme);
+      const c = t.css;
+      for (const [k, v] of Object.entries(c)) rs.setProperty('--' + k, v);
+      // 循环已覆盖 --panel/--accent/--danger/--shadow 等；循环覆盖不到的三种单独落位：
+      // kbd 拆两半、overlay 改键名 hover-overlay、color-scheme 是属性不是变量
+      rs.setProperty('--kbd-bg', c.kbd[0]);
+      rs.setProperty('--kbd-border', c.kbd[1]);
+      rs.setProperty('--hover-overlay', c.overlay);
+      rs.setProperty('color-scheme', c.scheme);
       for (const [, p] of panes) {
         p.term.options.fontSize = fs;
         p.term.options.theme = t.xterm;
