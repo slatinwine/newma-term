@@ -9,7 +9,7 @@
 
 ## 安装
 
-从 [Releases](https://github.com/LJ001/newma-term/releases) 下载对应平台包：
+从 [Releases](./releases) 下载对应平台包：
 
 - **Windows**：zip 解压双击 `newma-term.exe`——绿色免安装，单文件 8.5MB，
   配置与 WebView 数据都在 exe 旁边，删目录即卸载。需 Win10 1809+ /
